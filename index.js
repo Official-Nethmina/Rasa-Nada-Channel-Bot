@@ -113,24 +113,22 @@ async function connectToWA() {
     sock.ev.on("creds.update", saveCreds);
 
   // 🎧 Channel එකට post එකක් upload වුණාම server_id එක අරගෙන auto "🎧" react කිරීම
-  sock.ev.on("messages.update", async (updates) => {
-    for (const u of updates) {
-      if (u?.key?.remoteJid === config.CHANNEL_JID) {
-        const sId =
-          u.key?.server_id ||
-          u.update?.server_id ||
-          u.update?.message?.newsletterAdminMetadata?.id;
-        if (sId && typeof sock.newsletterReactMessage === "function") {
-          try {
-            await sock.newsletterReactMessage(config.CHANNEL_JID, String(sId), "🎧");
-            console.log(`✅ Reacted 🎧 to Channel post #${sId}`);
-          } catch (e) {
-            console.log("⚠️ Newsletter React Error:", e.message);
-          }
-        }
+    sock.ev.on("creds.update", saveCreds);
+
+  // 🎧 Channel post එක upload වුණු ගමන් server <ack> packet එකෙන් server_id අරගෙන auto "🎧" react කිරීම
+  sock.ws.on("CB:ack", async (node) => {
+    try {
+      const attrs = node?.attrs || {};
+      if (attrs.from === config.CHANNEL_JID && attrs.server_id) {
+        await new Promise((r) => setTimeout(r, 800));
+        await sock.newsletterReactMessage(config.CHANNEL_JID, String(attrs.server_id), "🎧");
+        console.log(`✅ Instant Auto-reacted 🎧 to Channel post #${attrs.server_id}`);
       }
+    } catch (e) {
+      console.log("⚠️ ACK React Error:", e.message);
     }
   });
+
 
     sock.ev.on("messages.upsert", async ({ messages, type: upsertType }) => {
     // 🎧 Channel එකට post එකක් upload වුණු ගමන් (append / notify) auto "🎧" react කිරීම

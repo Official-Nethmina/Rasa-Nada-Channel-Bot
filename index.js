@@ -373,7 +373,7 @@ _Use Headphones For Best Experience... 🎧_
 
 > © ᴩᴏᴡᴇʀᴇᴅ ʙʏ ɴᴇᴛʜᴍɪɴᴀ ᴏꜰᴄ ᴄᴏᴍᴍᴜɴɪᴛʏ 🎶 ||`;
 
-        const sentImageMsg = await sock.sendMessage(config.CHANNEL_JID, {
+            const sentImageMsg = await sock.sendMessage(config.CHANNEL_JID, {
       image: { url: video.thumbnail },
       caption: templateCaption
     });
@@ -389,19 +389,27 @@ _Use Headphones For Best Experience... 🎧_
     );
 
     // Channel එකේ Template Post එකටයි Voice Note එකටයි දෙකටම "🎧" React කිරීම
-    try {
-      const imgServerId = sentImageMsg?.key?.server_id || sentImageMsg?.key?.id;
-      const audServerId = sentAudioMsg?.key?.server_id || sentAudioMsg?.key?.id;
 
-      if (typeof sock.newsletterReactMessage === "function") {
-        if (imgServerId) await sock.newsletterReactMessage(config.CHANNEL_JID, imgServerId, "🎧");
-        if (audServerId) await sock.newsletterReactMessage(config.CHANNEL_JID, audServerId, "🎧");
-      } else {
-        if (sentImageMsg?.key) {
-          await sock.sendMessage(config.CHANNEL_JID, { react: { text: "🎧", key: sentImageMsg.key } });
-        }
-        if (sentAudioMsg?.key) {
-          await sock.sendMessage(config.CHANNEL_JID, { react: { text: "🎧", key: sentAudioMsg.key } });
+          // Channel එකේ Template Post එකටයි Voice Note එකටයි දෙකටම "🎧" React කිරීම
+    try {
+      await new Promise((r) => setTimeout(r, 2000));
+
+      // Channel එකේ අන්තිම posts 2 fetch කරලා real server_id (අංකය) ගැනීම
+      const recentMsgs = await sock.newsletterFetchMessages(config.CHANNEL_JID, 2);
+      console.log("📢 Fetched Channel Msgs:", JSON.stringify(recentMsgs));
+
+      if (Array.isArray(recentMsgs)) {
+        for (const m of recentMsgs) {
+          const serverId =
+            m?.server_id ||
+            m?.attrs?.server_id ||
+            m?.key?.server_id ||
+            (typeof m?.key?.id === "string" && /^\d+$/.test(m.key.id) ? m.key.id : null);
+
+          if (serverId) {
+            await sock.newsletterReactMessage(config.CHANNEL_JID, String(serverId), "🎧");
+            console.log(`✅ Reacted 🎧 to post #${serverId}`);
+          }
         }
       }
     } catch (reactErr) {
@@ -418,3 +426,4 @@ _Use Headphones For Best Experience... 🎧_
 }
 
 ensureSessionFile();
+

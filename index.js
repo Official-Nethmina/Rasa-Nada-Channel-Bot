@@ -231,18 +231,22 @@ async function processAndUploadSong(sock, from, mek, query, adminName) {
 
     await sock.sendMessage(from, { react: { text: "⬇️", key: mek.key } });
 
+    // fo: "2" (Audio MP3) මුලින් try කරනවා, නැත්නම් fo: "1" try කරනවා
     const apiEndpoint = "https://" + "back.asitha.top/api/ytapi";
-    const apiRes = await axios.get(apiEndpoint, {
-      params: {
-        url: video.url,
-        fo: "1",
-        qu: "128"
-      },
-      headers: {
-        Authorization: `Bearer ${config.API_KEY}`
-      },
-      timeout: 120000
-    });
+    let apiRes;
+    try {
+      apiRes = await axios.get(apiEndpoint, {
+        params: { url: video.url, fo: "2", qu: "128" },
+        headers: { Authorization: `Bearer ${config.API_KEY}` },
+        timeout: 120000
+      });
+    } catch (e) {
+      apiRes = await axios.get(apiEndpoint, {
+        params: { url: video.url, fo: "1", qu: "144" },
+        headers: { Authorization: `Bearer ${config.API_KEY}` },
+        timeout: 120000
+      });
+    }
 
     const resData = apiRes.data;
     const downloadUrl =
@@ -256,6 +260,17 @@ async function processAndUploadSong(sock, from, mek, query, adminName) {
       console.log("API Response:", JSON.stringify(resData));
       throw new Error("API එකෙන් Download link එක ලැබුණේ නෑ.");
     }
+
+    // Audio එක Buffer එකක් විදියට download කරගැනීම (403 Block වළක්වා ගැනීමට)
+    const audioResponse = await axios.get(downloadUrl, {
+      responseType: "arraybuffer",
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "Accept": "*/*"
+      },
+      timeout: 120000
+    });
+    const audioBuffer = Buffer.from(audioResponse.data);
 
     const templateCaption =
 `🎶 Rasa Nada | රස නාද 🤍
@@ -277,22 +292,3 @@ ADMIN:${adminName}
 
     await sock.sendMessage(
       config.CHANNEL_JID,
-      {
-        audio: { url: downloadUrl },
-        mimetype: "audio/mp4",
-        ptt: true
-      },
-      { quoted: sentImageMsg }
-    );
-
-    await sock.sendMessage(from, { react: { text: "✅", key: mek.key } });
-    await reply(`✅ *${video.title}*\n📢 Channel එකට සාර්ථකව upload වුණා! (Admin: *${adminName}*)`);
-
-  } catch (err) {
-    console.error("Song Upload Error:", err);
-    await sock.sendMessage(from, { react: { text: "❌", key: mek.key } });
-    await reply(`❌ Error එකක් ආවා: ${err.message}`);
-  }
-}
-
-ensureSessionFile();

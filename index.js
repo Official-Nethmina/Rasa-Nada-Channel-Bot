@@ -10,6 +10,8 @@ const {
 
 const fs = require("fs");
 const path = require("path");
+const { execFile } = require("child_process");
+const ffmpegPath = require("ffmpeg-static");
 const P = require("pino");
 const express = require("express");
 const axios = require("axios");
@@ -212,7 +214,7 @@ async function connectToWA() {
   });
 }
 
-// Multi-API Audio Downloader (403 Block වළක්වා ගැනීමට)
+// Multi-API Audio Downloader
 async function getAudioBuffer(videoUrl) {
   const encodedUrl = encodeURIComponent(videoUrl);
   const apis = [
@@ -257,48 +259,76 @@ async function getAudioBuffer(videoUrl) {
   throw new Error("Audio download කරගන්න බැරි වුණා. පසුව නැවත උත්සාහ කරන්න.");
 }
 
+// MP3 Buffer එක WhatsApp Voice Note (OGG/Opus) Format එකට Convert කිරීම
+function convertToOggOpus(inputBuffer) {
+  return new Promise((resolve, reject) => {
+    const id = Date.now() + "_" + Math.floor(Math.random() * 1000);
+    const inputPath = path.join(__dirname, `temp_in_${id}.mp3`);
+    const outputPath = path.join(__dirname, `temp_out_${id}.ogg`);
+
+    fs.writeFileSync(inputPath, inputBuffer);
+
+    const args = [
+      "-y",
+      "-i", inputPath,
+      "-c:a", "libopus",
+      "-b:a", "64k",
+      "-vbr", "on",
+      "-compression_level", "10",
+      "-ar", "48000",
+      "-ac", "1",
+      outputPath
+    ];
+
+    execFile(ffmpegPath, args, (err) => {
+      if (fs.existsSync(inputPath)) fs.unlinkSync(inputPath);
+      if (err) {
+        if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath);
+        return reject(new Error("Audio convert error: " + err.message));
+      }
+      const oggBuffer = fs.readFileSync(outputPath);
+      if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath);
+resolve(oggBuffer);
+});
+});
+}
 async function processAndUploadSong(sock, from, mek, query, adminName) {
-  const reply = (txt) => sock.sendMessage(from, { text: txt }, { quoted: mek });
-
-  if (!config.CHANNEL_JID || !config.CHANNEL_JID.endsWith("@newsletter")) {
-    return reply("❌ *CHANNEL_JID* එක හරියට set කරලා නෑ!");
-  }
-
-  try {
-    await sock.sendMessage(from, { react: { text: "🔍", key: mek.key } });
-
-    const search = await yts(query);
-    const video = search.videos[0];
-    if (!video) {
-      await sock.sendMessage(from, { react: { text: "❌", key: mek.key } });
-      return reply("❌ YouTube එකේ ඒ සිංදුව හොයාගන්න බැරි වුණා.");
-    }
-
-    await sock.sendMessage(from, { react: { text: "⬇️", key: mek.key } });
-
-    // Multi-API හරහා MP3 Buffer එක download කරගැනීම
-    const audioBuffer = await getAudioBuffer(video.url);
-
-    const templateCaption =
+const reply = (txt) => sock.sendMessage(from, { text: txt }, { quoted: mek });
+if (!config.CHANNEL_JID || !config.CHANNEL_JID.endsWith("@newsletter")) {
+return reply("❌ CHANNEL_JID එක හරියට set කරලා නෑ!");
+}
+try {
+await sock.sendMessage(from, { react: { text: "🔍", key: mek.key } });
+const search = await yts(query);
+const video = search.videos[0];
+if (!video) {
+await sock.sendMessage(from, { react: { text: "❌", key: mek.key } });
+return reply("❌ YouTube එකේ ඒ සිංදුව හොයාගන්න බැරි වුණා.");
+}
+await sock.sendMessage(from, { react: { text: "⬇️", key: mek.key } });
+// 1. Download MP3 & Convert to WhatsApp OGG/Opus Voice Note
+const rawBuffer = await getAudioBuffer(video.url);
+const oggBuffer = await convertToOggOpus(rawBuffer);
+const templateCaption =
 `🎶 Rasa Nada | රස නාද 🤍
-
 ┌  ◦  Title : ${video.title}
 │  ◦  Uploaded : ${video.ago || "N/A"}
 │  ◦  Duration : ${video.timestamp || "N/A"}
 │  ◦  Views : ${video.views || "N/A"}
 └  ◦  Link : ${video.url}
-
 ADMIN:${adminName}
-> © ᴩᴏᴡᴇʀᴇᴅ ʙʏ ɴᴇᴛʜᴍɪɴᴀ ᴏꜰᴄ ᴄᴏᴍᴍᴜɴɪᴛʏ 🎶 ||`;
+© ᴩᴏᴡᴇʀᴇᴅ ʙʏ ɴᴇᴛʜᴍɪɴᴀ ᴏꜰᴄ ᴄᴏᴍᴍᴜɴɪᴛʏ 🎶 ||`;
+// 2. Send Thumbnail + Template
 const sentImageMsg = await sock.sendMessage(config.CHANNEL_JID, {
 image: { url: video.thumbnail },
 caption: templateCaption
 });
+// 3. Send Quoted Voice Note (OGG/Opus format)
 await sock.sendMessage(
 config.CHANNEL_JID,
 {
-audio: audioBuffer,
-mimetype: "audio/mp4",
+audio: oggBuffer,
+mimetype: "audio/ogg; codecs=opus",
 ptt: true
 },
 { quoted: sentImageMsg }
@@ -313,4 +343,3 @@ ptt: true
 }
 
 ensureSessionFile();
-

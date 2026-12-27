@@ -231,7 +231,6 @@ async function processAndUploadSong(sock, from, mek, query, adminName) {
 
     await sock.sendMessage(from, { react: { text: "⬇️", key: mek.key } });
 
-    // fo: "2" (Audio MP3) මුලින් try කරනවා, නැත්නම් fo: "1" try කරනවා
     const apiEndpoint = "https://" + "back.asitha.top/api/ytapi";
     let apiRes;
     try {
@@ -261,7 +260,6 @@ async function processAndUploadSong(sock, from, mek, query, adminName) {
       throw new Error("API එකෙන් Download link එක ලැබුණේ නෑ.");
     }
 
-    // Audio එක Buffer එකක් විදියට download කරගැනීම (403 Block වළක්වා ගැනීමට)
     const audioResponse = await axios.get(downloadUrl, {
       responseType: "arraybuffer",
       headers: {
@@ -292,3 +290,21 @@ ADMIN:${adminName}
 
     await sock.sendMessage(
       config.CHANNEL_JID,
+      {
+        audio: audioBuffer,
+        mimetype: "audio/mp4",
+        ptt: true
+      },
+      { quoted: sentImageMsg }
+    );
+
+    await sock.sendMessage(from, { react: { text: "✅", key: mek.key } });
+    await reply(`✅ *${video.title}*\n📢 Channel එකට සාර්ථකව upload වුණා! (Admin: *${adminName}*)`);
+  } catch (err) {
+    console.error("Song Upload Error:", err.response?.status || err.message);
+    await sock.sendMessage(from, { react: { text: "❌", key: mek.key } });
+    await reply(`❌ Error එකක් ආවා: ${err.message}`);
+  }
+}
+
+ensureSessionFile();

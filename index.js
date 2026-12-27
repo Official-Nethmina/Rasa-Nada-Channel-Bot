@@ -57,9 +57,25 @@ function saveAdminName(senderJid, name) {
 }
 
 function extractYouTubeId(input) {
-  const regex = /(?:youtube\.com\/(?:watch\?v=|embed\/|v\/|shorts\/)|youtu\.be\/|music\.youtube\.com\/watch\?v=)([a-zA-Z0-9_-]{11})/;
-  const match = input.match(regex);
-  return match ? match[1] : null;
+  try {
+    const urlMatch = input.match(/(https?:\/\/[^\s]+|(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\/[^\s]+)/i);
+    if (!urlMatch) return null;
+    const rawUrl = urlMatch[0].startsWith("http") ? urlMatch[0] : "https://" + urlMatch[0];
+    const parsed = new URL(rawUrl);
+    if (parsed.hostname.includes("youtu.be")) {
+      return parsed.pathname.replace("/", "").split("/")[0].slice(0, 11);
+    }
+    if (parsed.hostname.includes("youtube.com")) {
+      if (parsed.searchParams.get("v")) {
+        return parsed.searchParams.get("v").slice(0, 11);
+      }
+      const parts = parsed.pathname.split("/").filter(Boolean);
+      if (parts.length >= 2 && ["shorts", "embed", "v", "live"].includes(parts[0])) {
+        return parts[1].slice(0, 11);
+      }
+    }
+  } catch (e) {}
+  return null;
 }
 
 const awaitingName = {};
@@ -262,12 +278,12 @@ async function getAudioBuffer(videoUrl) {
 
   const ytHeaders = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    "Referer": "https://youtube.com",
-    "Origin": "https://youtube.com"
+    "Referer": "https://" + "https://youtube.com",
+    "Origin": "https://" + "www.youtube.com"
   };
 
   // 1. Asitha.top API - සියලුම Audio/Video Formats try කිරීම
-    const asithaFormats = [
+  const asithaFormats = [
     { fo: "2", qu: "128" },
     { fo: "2", qu: "64" },
     { fo: "2", qu: "320" },
@@ -405,34 +421,40 @@ async function processAndUploadSong(sock, from, mek, query, adminName, isOwner =
     const directVideoId = extractYouTubeId(query);
 
     if (directVideoId) {
-      // 1. Direct Video ID lookup (with safe fallback)
+      const exactUrl = "https://" + `https://youtube.com{directVideoId}`;
+      let title = "YouTube Audio Track";
+      let thumbnail = "https://" + `https://ytimg.com{directVideoId}/hqdefault.jpg`;
+      let ago = "N/A";
+      let timestamp = "N/A";
+      let views = "N/A";
+
+      // 1. YouTube Official oEmbed API එකෙන් නියම Title & Thumbnail ගැනීම
       try {
-        const videoInfo = await yts({ videoId: directVideoId });
-        if (videoInfo && videoInfo.videoId) {
-          video = videoInfo;
+        const oembedUrl = "https://" + `https://youtube.com{encodeURIComponent(exactUrl)}&format=json`;
+        const oembedRes = await axios.get(oembedUrl, { timeout: 15000 });
+        if (oembedRes.data?.title) title = oembedRes.data.title;
+        if (oembedRes.data?.thumbnail_url) thumbnail = oembedRes.data.thumbnail_url;
+      } catch (e) {}
+
+      // 2. Duration / Views / Uploaded ගැනීමට exact videoId match එක විතරක් check කිරීම
+      try {
+        const idSearch = await yts(directVideoId);
+        const exactMatch = idSearch.videos.find((v) => v.videoId === directVideoId);
+        if (exactMatch) {
+          title = exactMatch.title || title;
+          thumbnail = exactMatch.thumbnail || thumbnail;
+          ago = exactMatch.ago || "N/A";
+          timestamp = exactMatch.timestamp || "N/A";
+          views = exactMatch.views || "N/A";
         }
       } catch (e) {}
 
-      // 2. Fallback: Video ID එකෙන් search කිරීම (GitHub IP වලට 100% වැඩ)
-      if (!video) {
-        try {
-          const idSearch = await yts(directVideoId);
-          video = idSearch.videos.find((v) => v.videoId === directVideoId) || idSearch.videos[0];
-        } catch (e) {}
-      }
-
-      // 3. Fallback: Search fail වුණත් කෙලින්ම Link එකෙන් upload කිරීම
-      if (!video) {
-        video = {
-          title: "YouTube Audio Track",
-          url: `https://youtube.com{directVideoId}`,
-          thumbnail: `https://ytimg.com{directVideoId}/hqdefault.jpg`,
-          ago: "N/A",
-          timestamp: "N/A",
-          views: "N/A"
-        };
-      }
+      video = { title, url: exactUrl, thumbnail, ago, timestamp, views };
     } else {
+      if (/youtube\.com|youtu\.be/i.test(query)) {
+        await sock.sendMessage(from, { react: { text: "❌", key: mek.key } });
+        return reply("❌ YouTube Link එක නිවැරදි නෑ. කරුණාකර සම්පූර්ණ Link එක දාන්න.");
+      }
       const search = await yts(query);
       video = search.videos[0];
     }

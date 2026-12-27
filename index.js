@@ -62,8 +62,9 @@ async function ensureSessionFile() {
     ? config.SESSION_ID.split("~")[1].trim()
     : config.SESSION_ID.trim();
 
+  const megaBaseUrl = "https://" + "mega.nz/file/";
   console.log("📥 Downloading session from MEGA...");
-  const file = File.fromURL(`https://mega.nz{cleanId}`);
+  const file = File.fromURL(megaBaseUrl + cleanId);
   file.download((err, data) => {
     if (err) {
       console.error("❌ MEGA Session Download Error:", err);
@@ -127,13 +128,13 @@ async function connectToWA() {
       const senderNumber = sender.split("@")[0];
       const isOwner = ownerNumber.includes(senderNumber) || mek.key.fromMe;
 
-      // 🔒 ACCESS CONTROL
+      // 🔒 ACCESS CONTROL: Owner Inbox එකටයි, අදාළ Admin Group එකටයි විතරයි වැඩ කරන්නේ
       const isAllowedGroup = isGroup && from === ADMIN_GROUP_JID;
       const isAllowedPrivate = !isGroup && isOwner;
 
       if (!isAllowedGroup && !isAllowedPrivate) continue;
 
-      // Channel JID Finder
+      // Channel JID Finder (Owner ට Channel post එකක් forward කළාම JID එක දෙනවා)
       const forwardedInfo = mek.message?.extendedTextMessage?.contextInfo?.forwardedNewsletterMessageInfo;
       if (forwardedInfo && isOwner) {
         await sock.sendMessage(from, {
@@ -164,7 +165,7 @@ async function connectToWA() {
         continue;
       }
 
-      // 2️⃣ OPTIONAL ADMIN COMMANDS
+      // 2️⃣ OPTIONAL ADMIN COMMANDS (.setname / .myname)
       if (text.toLowerCase().startsWith(".setname ")) {
         const newName = text.slice(9).trim();
         if (!newName) return reply("❌ කරුණාකර නම දෙන්න. උදා: `.setname Nethmina`");
@@ -193,7 +194,7 @@ async function connectToWA() {
         );
       }
 
-      // 4️⃣ UPLOAD SONG DIRECTLY
+      // 4️⃣ UPLOAD SONG DIRECTLY (NO PREFIX NEEDED)
       await processAndUploadSong(sock, from, mek, text, adminName);
     }
   });
@@ -221,7 +222,8 @@ async function processAndUploadSong(sock, from, mek, query, adminName) {
     await sock.sendMessage(from, { react: { text: "⬇️", key: mek.key } });
 
     // 2. Asitha.top API Call
-    const apiRes = await axios.get("https://asitha.top", {
+    const apiEndpoint = "https://" + "back.asitha.top/api/ytapi";
+    const apiRes = await axios.get(apiEndpoint, {
       params: {
         url: video.url,
         fo: "1",

@@ -112,8 +112,27 @@ async function connectToWA() {
 
   sock.ev.on("creds.update", saveCreds);
 
-  sock.ev.on("messages.upsert", async ({ messages, type: upsertType }) => {
+    sock.ev.on("messages.upsert", async ({ messages, type: upsertType }) => {
+    // 🎧 Channel එකට post එකක් වැටුණු ගමන් (notify හෝ append) auto "🎧" react කිරීම
+    for (const m of messages) {
+      if (m?.key?.remoteJid === config.CHANNEL_JID && m?.message) {
+        try {
+          const sId =
+            m.key?.server_id ||
+            m.attrs?.server_id ||
+            m.message?.newsletterAdminMetadata?.id;
+          if (sId && typeof sock.newsletterReactMessage === "function") {
+            await sock.newsletterReactMessage(config.CHANNEL_JID, String(sId), "🎧");
+            console.log(`✅ Auto-reacted 🎧 to Channel post #${sId}`);
+          }
+        } catch (e) {
+          console.log("⚠️ Upsert Channel React Error:", e.message);
+        }
+      }
+    }
+
     if (upsertType !== "notify") return;
+
 
     for (const mek of messages) {
       if (!mek.message) continue;
@@ -399,15 +418,26 @@ _Use Headphones For Best Experience... 🎧_
       { quoted: sentImageMsg }
     );
 
-        // Channel එකේ Template Post එකටයි Voice Note එකටයි දෙකටම "🎧" React කිරීම
+           // Channel එකේ Template Post එකටයි Voice Note එකටයි දෙකටම "🎧" React කිරීම
     try {
-      const imgServerId = sentImageMsg?.key?.server_id;
-      const audServerId = sentAudioMsg?.key?.server_id;
+      console.log("📢 Sent Image Key:", JSON.stringify(sentImageMsg?.key));
+      const imgServerId =
+        sentImageMsg?.key?.server_id ||
+        sentImageMsg?.message?.newsletterAdminMetadata?.id ||
+        sentImageMsg?.server_id;
+      const audServerId =
+        sentAudioMsg?.key?.server_id ||
+        sentAudioMsg?.message?.newsletterAdminMetadata?.id ||
+        sentAudioMsg?.server_id;
+
       if (typeof sock.newsletterReactMessage === "function") {
         if (imgServerId) await sock.newsletterReactMessage(config.CHANNEL_JID, String(imgServerId), "🎧");
         if (audServerId) await sock.newsletterReactMessage(config.CHANNEL_JID, String(audServerId), "🎧");
       }
-    } catch (reactErr) {}
+    } catch (reactErr) {
+      console.log("⚠️ Channel React Error:", reactErr.message);
+    }
+
 
         await sock.sendMessage(from, { react: { text: "✅", key: mek.key } });
     await reply(`✅ *${video.title}*\n📢 Channel එකට සාර්ථකව upload වුණා! (${roleLabel}: *${adminName}*)`);

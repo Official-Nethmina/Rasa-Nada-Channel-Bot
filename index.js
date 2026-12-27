@@ -132,16 +132,31 @@ async function connectToWA() {
     }
   });
 
-  sock.ev.on("messages.upsert", async ({ messages, type: upsertType }) => {
+    sock.ev.on("messages.upsert", async ({ messages, type: upsertType }) => {
+    // 🎧 Channel එකට post එකක් upload වුණු ගමන් (append / notify) auto "🎧" react කිරීම
+    for (const m of messages) {
+      if (m?.key?.remoteJid === config.CHANNEL_JID) {
+        const sId =
+          m.key?.server_id ||
+          m.attrs?.server_id ||
+          m.message?.newsletterAdminMetadata?.id;
+        if (sId && typeof sock.newsletterReactMessage === "function") {
+          try {
+            await sock.newsletterReactMessage(config.CHANNEL_JID, String(sId), "🎧");
+            console.log(`✅ Auto-reacted 🎧 to Channel post #${sId}`);
+          } catch (e) {}
+        }
+      }
+    }
+
     if (upsertType !== "notify") return;
-
-
 
     for (const mek of messages) {
       if (!mek.message) continue;
 
       const from = mek.key.remoteJid;
-      if (from === "status@broadcast") continue;
+      if (from === "status@broadcast" || from === config.CHANNEL_JID) continue;
+
             // 🎧 Channel එකට post එකක් වැටුණු ගමන් auto "🎧" react කිරීම
       if (from === config.CHANNEL_JID) {
         try {

@@ -43,6 +43,12 @@ function saveAdminName(senderJid, name) {
   fs.writeFileSync(adminsDbPath, JSON.stringify(admins, null, 2));
 }
 
+function extractYouTubeId(input) {
+  const regex = /(?:youtube\.com\/(?:watch\?v=|embed\/|v\/|shorts\/)|youtu\.be\/|music\.youtube\.com\/watch\?v=)([a-zA-Z0-9_-]{11})/;
+  const match = input.match(regex);
+  return match ? match[1] : null;
+}
+
 const awaitingName = {};
 
 async function ensureSessionFile() {
@@ -103,8 +109,8 @@ async function connectToWA() {
         const connMsg = `🎶 *RASA NADA CHANNEL BOT CONNECTED*\n\n` +
                         `📢 *Channel JID:* \`${config.CHANNEL_JID}\`\n` +
                         `👥 *Admin Group:* \`${ADMIN_GROUP_JID}\`\n\n` +
-                        `• *Inbox:* \`${prefix}song <සිංදුවේ නම>\`\n` +
-                        `• *Admin Group:* සිංදුවේ නම කෙලින්ම දාන්න`;
+                        `• *Inbox:* \`${prefix}song <සිංදුවේ නම හෝ YT Link>\`\n` +
+                        `• *Admin Group:* සිංදුවේ නම හෝ YT Link කෙලින්ම දාන්න`;
         await sock.sendMessage("94760127262@s.whatsapp.net", { text: connMsg });
       } catch (e) {}
     }
@@ -382,8 +388,19 @@ async function processAndUploadSong(sock, from, mek, query, adminName, isOwner =
   try {
     await sock.sendMessage(from, { react: { text: "🔍", key: mek.key } });
 
-    const search = await yts(query);
-    const video = search.videos[0];
+    let video = null;
+    const directVideoId = extractYouTubeId(query);
+
+    if (directVideoId) {
+      const videoInfo = await yts({ videoId: directVideoId });
+      if (videoInfo && videoInfo.videoId) {
+        video = videoInfo;
+      }
+    } else {
+      const search = await yts(query);
+      video = search.videos[0];
+    }
+
     if (!video) {
       await sock.sendMessage(from, { react: { text: "❌", key: mek.key } });
       return reply("❌ YouTube එකේ ඒ සිංදුව හොයාගන්න බැරි වුණා.");

@@ -34,13 +34,26 @@ function loadAdmins() {
   if (!fs.existsSync(adminsDbPath)) {
     fs.writeFileSync(adminsDbPath, JSON.stringify({}, null, 2));
   }
-  return JSON.parse(fs.readFileSync(adminsDbPath, "utf-8"));
+  try {
+    return JSON.parse(fs.readFileSync(adminsDbPath, "utf-8"));
+  } catch (e) {
+    return {};
+  }
+}
+
+function getAdminName(senderJid) {
+  const admins = loadAdmins();
+  const cleanNum = senderJid.split("@")[0].replace(/[^0-9]/g, "");
+  return admins[senderJid] || admins[cleanNum] || admins[cleanNum + "@s.whatsapp.net"] || null;
 }
 
 function saveAdminName(senderJid, name) {
   const admins = loadAdmins();
-  admins[senderJid] = name.trim();
+  const cleanNum = senderJid.split("@")[0].replace(/[^0-9]/g, "");
+  const trimmedName = name.trim();
+  admins[cleanNum] = trimmedName;
   fs.writeFileSync(adminsDbPath, JSON.stringify(admins, null, 2));
+  console.log(`💾 Saved Admin: "${cleanNum}": "${trimmedName}"`);
 }
 
 function extractYouTubeId(input) {
@@ -193,9 +206,13 @@ async function connectToWA() {
       }
 
       if (text.toLowerCase() === `${prefix}myname`) {
-        const admins = loadAdmins();
-        const currentName = admins[senderKey];
+        const currentName = getAdminName(senderKey);
         return reply(currentName ? `👤 ඔයාගේ Name එක: *${currentName}*` : "❌ ඔයා තාම Name එකක් දීලා නෑ.");
+      }
+
+      if (text.toLowerCase() === `${prefix}admins` && isOwner) {
+        const admins = loadAdmins();
+        return reply(`📋 *Saved Admins JSON (Copy to admins.json):*\n\n\`\`\`\n${JSON.stringify(admins, null, 2)}\n\`\`\``);
       }
 
       if (text.toLowerCase() === `${prefix}alive`) {
@@ -220,8 +237,7 @@ async function connectToWA() {
 
       if (!songQuery) continue;
 
-      const admins = loadAdmins();
-      const adminName = admins[senderKey];
+      const adminName = getAdminName(senderKey);
 
       if (!adminName) {
         awaitingName[senderKey] = { pendingSong: songQuery };

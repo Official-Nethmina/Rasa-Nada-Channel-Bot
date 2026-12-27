@@ -25,6 +25,7 @@ app.get("/", (req, res) => res.send("RASA NADA Channel Bot Running Successfully 
 app.listen(port, () => console.log(`Server running → http://localhost:${port}`));
 
 // ====================== CONFIG & ADMIN DB ======================
+const prefix = config.PREFIX || ".";
 const ownerNumber = [config.OWNER_NUMBER];
 const ADMIN_GROUP_JID = config.ADMIN_GROUP_JID;
 const credsPath = path.join(__dirname, "/auth_info_baileys/creds.json");
@@ -105,7 +106,8 @@ async function connectToWA() {
         const connMsg = `🎶 *RASA NADA CHANNEL BOT CONNECTED*\n\n` +
                         `📢 *Channel JID:* \`${config.CHANNEL_JID}\`\n` +
                         `👥 *Admin Group:* \`${ADMIN_GROUP_JID}\`\n\n` +
-                        `_Group එකේ හෝ මෙතන සිංදුවේ නම දාන්න, කෙලින්ම Channel එකට upload වෙනවා!_`;
+                        `• *Inbox:* \`${prefix}song <සිංදුවේ නම>\`\n` +
+                        `• *Admin Group:* සිංදුවේ නම කෙලින්ම දාන්න`;
         await sock.sendMessage(ownerNumber[0] + "@s.whatsapp.net", { text: connMsg });
       } catch (e) {}
     }
@@ -114,7 +116,10 @@ async function connectToWA() {
   sock.ev.on("creds.update", saveCreds);
 
   // ====================== MESSAGE HANDLING ======================
-  sock.ev.on("messages.upsert", async ({ messages }) => {
+  sock.ev.on("messages.upsert", async ({ messages, type: upsertType }) => {
+    // පරණ offline messages මඟහැර අලුත් messages වලට විතරක් වැඩ කරන්න
+    if (upsertType !== "notify") return;
+
     for (const mek of messages) {
       if (!mek.message) continue;
 
@@ -128,7 +133,7 @@ async function connectToWA() {
       const senderNumber = sender.split("@")[0];
       const isOwner = ownerNumber.includes(senderNumber) || mek.key.fromMe;
 
-      // 🔒 ACCESS CONTROL: Owner Inbox එකටයි, අදාළ Admin Group එකටයි විතරයි වැඩ කරන්නේ
+      // 🔒 ACCESS CONTROL
       const isAllowedGroup = isGroup && from === ADMIN_GROUP_JID;
       const isAllowedPrivate = !isGroup && isOwner;
 
@@ -153,9 +158,9 @@ async function connectToWA() {
       const reply = (txt) => sock.sendMessage(from, { text: txt }, { quoted: mek });
       const senderKey = jidNormalizedUser(sender);
 
-      // 1️⃣ ADMIN NAME REGISTRATION CHECK
+      // 1️⃣ ADMIN NAME REGISTRATION CHECK (නම අහලා තිබුණා නම් ඒක save කරගැනීම)
       if (awaitingName[senderKey]) {
-        if (text.startsWith(".")) continue;
+        if (text.startsWith(prefix)) continue;
         saveAdminName(senderKey, text);
         const pendingSong = awaitingName[senderKey].pendingSong;
         delete awaitingName[senderKey];
@@ -165,28 +170,52 @@ async function connectToWA() {
         continue;
       }
 
-      // 2️⃣ OPTIONAL ADMIN COMMANDS (.setname / .myname)
-      if (text.toLowerCase().startsWith(".setname ")) {
-        const newName = text.slice(9).trim();
-        if (!newName) return reply("❌ කරුණාකර නම දෙන්න. උදා: `.setname Nethmina`");
+      // 2️⃣ ADMIN COMMANDS (.setname / .myname / .alive)
+      if (text.toLowerCase().startsWith(`${prefix}setname `)) {
+        const newName = text.slice(prefix.length + 8).trim();
+        if (!newName) return reply(`❌ කරුණාකර නම දෙන්න. උදා: \`${prefix}setname Nethmina\``);
         saveAdminName(senderKey, newName);
         return reply(`✅ ඔයාගේ Admin Name එක *${newName}* ලෙස update වුණා!`);
       }
 
-      if (text.toLowerCase() === ".myname") {
+      if (text.toLowerCase() === `${prefix}myname`) {
         const admins = loadAdmins();
         const currentName = admins[senderKey];
         return reply(currentName ? `👤 ඔයාගේ Admin Name එක: *${currentName}*` : "❌ ඔයා තාම Admin Name එකක් දීලා නෑ.");
       }
 
-      if (text.startsWith(".")) continue;
+      if (text.toLowerCase() === `${prefix}alive`) {
+        return reply("🎶 *Rasa Nada Channel Bot is Online!* ✨");
+      }
 
-      // 3️⃣ CHECK IF ADMIN HAS REGISTERED A NAME
+      // 3️⃣ SONG QUERY EXTRACTION (Inbox vs Group වෙනස් වෙන තැන)
+      let songQuery = "";
+
+      if (isAllowedPrivate) {
+        // 🔒 Owner Private Inbox එකේදී prefix (.song / .csong) තිබුණොත් විතරයි ගන්නේ
+        const lowerText = text.toLowerCase();
+        if (lowerText.startsWith(`${prefix}song `)) {
+          songQuery = text.slice(prefix.length + 5).trim();
+        } else if (lowerText.startsWith(`${prefix}csong `)) {
+          songQuery = text.slice(prefix.length + 6).trim();
+        } else {
+          // Prefix නැත්නම් inbox messages ignore කරනවා
+          continue;
+        }
+      } else if (isAllowedGroup) {
+        // 👥 Admin Group එකේදී prefix නැතුව කෙලින්ම සිංදුවේ නම ගන්නවා (වෙන "." commands ignore කරනවා)
+        if (text.startsWith(prefix)) continue;
+        songQuery = text;
+      }
+
+      if (!songQuery) continue;
+
+      // 4️⃣ CHECK IF ADMIN HAS REGISTERED A NAME
       const admins = loadAdmins();
       const adminName = admins[senderKey];
 
       if (!adminName) {
-        awaitingName[senderKey] = { pendingSong: text };
+        awaitingName[senderKey] = { pendingSong: songQuery };
         return reply(
           `👋 ආයුබෝවන් Admin!\n\n` +
           `Channel එකට සිංදු upload කරද්දී යටින් වැටෙන *ADMIN Tag* එකට ඔයාගේ නම දාන්න ඕන.\n` +
@@ -194,8 +223,8 @@ async function connectToWA() {
         );
       }
 
-      // 4️⃣ UPLOAD SONG DIRECTLY (NO PREFIX NEEDED)
-      await processAndUploadSong(sock, from, mek, text, adminName);
+      // 5️⃣ UPLOAD SONG TO CHANNEL
+      await processAndUploadSong(sock, from, mek, songQuery, adminName);
     }
   });
 }
@@ -232,60 +261,16 @@ async function processAndUploadSong(sock, from, mek, query, adminName) {
       headers: {
         Authorization: `Bearer ${config.API_KEY}`
       },
-      timeout: 60000
+      timeout: 120000
     });
 
     const resData = apiRes.data;
     const downloadUrl =
+      resData?.downloadData?.url ||
       resData?.result?.dl_link ||
       resData?.result?.url ||
       resData?.dl_link ||
-      resData?.url ||
-      resData?.download_url;
+      resData?.url;
 
     if (!downloadUrl) {
       console.log("API Response:", JSON.stringify(resData));
-      throw new Error("API එකෙන් Download link එක ලැබුණේ නෑ.");
-    }
-
-    // 3. Template Caption
-    const templateCaption =
-`🎶 Rasa Nada | රස නාද 🤍
-
-┌  ◦  Title : ${video.title}
-│  ◦  Uploaded : ${video.ago || "N/A"}
-│  ◦  Duration : ${video.timestamp || "N/A"}
-│  ◦  Views : ${video.views || "N/A"}
-└  ◦  Link : ${video.url}
-
-ADMIN:${adminName}
-> © ᴩᴏᴡᴇʀᴇᴅ ʙʏ ɴᴇᴛʜᴍɪɴᴀ ᴏꜰᴄ ᴄᴏᴍᴍᴜɴɪᴛʏ 🎶 ||`;
-
-    // 4. Send Thumbnail + Template
-    const sentImageMsg = await sock.sendMessage(config.CHANNEL_JID, {
-      image: { url: video.thumbnail },
-      caption: templateCaption
-    });
-
-    // 5. Send Quoted Voice Note
-    await sock.sendMessage(
-      config.CHANNEL_JID,
-      {
-        audio: { url: downloadUrl },
-        mimetype: "audio/mp4",
-        ptt: true
-      },
-      { quoted: sentImageMsg }
-    );
-
-    await sock.sendMessage(from, { react: { text: "✅", key: mek.key } });
-    await reply(`✅ *${video.title}*\n📢 Channel එකට සාර්ථකව upload වුණා! (Admin: *${adminName}*)`);
-
-  } catch (err) {
-    console.error("Song Upload Error:", err);
-    await sock.sendMessage(from, { react: { text: "❌", key: mek.key } });
-    await reply(`❌ Error එකක් ආවා: ${err.message}`);
-  }
-}
-
-ensureSessionFile();

@@ -110,43 +110,26 @@ async function connectToWA() {
     }
   });
 
-    sock.ev.on("creds.update", saveCreds);
+  sock.ev.on("creds.update", saveCreds);
 
-  // 🎧 Channel එකට post එකක් upload වුණාම server_id එක අරගෙන auto "🎧" react කිරීම
-    sock.ev.on("creds.update", saveCreds);
-
-  // 🎧 Channel post එක upload වුණු ගමන් server <ack> packet එකෙන් server_id අරගෙන auto "🎧" react කිරීම
+  // 🎧 එකම post එකට එක පාරක් විතරක් auto "🎧" react කිරීම (Infinite Loop Guard)
+  const reactedPosts = new Set();
   sock.ws.on("CB:ack", async (node) => {
     try {
       const attrs = node?.attrs || {};
-      if (attrs.from === config.CHANNEL_JID && attrs.server_id) {
+      const postId = String(attrs.server_id || "");
+      if (attrs.from === config.CHANNEL_JID && postId && !reactedPosts.has(postId)) {
+        reactedPosts.add(postId);
         await new Promise((r) => setTimeout(r, 800));
-        await sock.newsletterReactMessage(config.CHANNEL_JID, String(attrs.server_id), "🎧");
-        console.log(`✅ Instant Auto-reacted 🎧 to Channel post #${attrs.server_id}`);
+        await sock.newsletterReactMessage(config.CHANNEL_JID, postId, "🎧");
+        console.log(`✅ Instant Auto-reacted 🎧 to Channel post #${postId}`);
       }
     } catch (e) {
       console.log("⚠️ ACK React Error:", e.message);
     }
   });
 
-
-    sock.ev.on("messages.upsert", async ({ messages, type: upsertType }) => {
-    // 🎧 Channel එකට post එකක් upload වුණු ගමන් (append / notify) auto "🎧" react කිරීම
-    for (const m of messages) {
-      if (m?.key?.remoteJid === config.CHANNEL_JID) {
-        const sId =
-          m.key?.server_id ||
-          m.attrs?.server_id ||
-          m.message?.newsletterAdminMetadata?.id;
-        if (sId && typeof sock.newsletterReactMessage === "function") {
-          try {
-            await sock.newsletterReactMessage(config.CHANNEL_JID, String(sId), "🎧");
-            console.log(`✅ Auto-reacted 🎧 to Channel post #${sId}`);
-          } catch (e) {}
-        }
-      }
-    }
-
+  sock.ev.on("messages.upsert", async ({ messages, type: upsertType }) => {
     if (upsertType !== "notify") return;
 
     for (const mek of messages) {
@@ -154,18 +137,6 @@ async function connectToWA() {
 
       const from = mek.key.remoteJid;
       if (from === "status@broadcast" || from === config.CHANNEL_JID) continue;
-
-            // 🎧 Channel එකට post එකක් වැටුණු ගමන් auto "🎧" react කිරීම
-      if (from === config.CHANNEL_JID) {
-        try {
-          const sId = mek.key?.server_id || mek.attrs?.server_id;
-          if (sId && typeof sock.newsletterReactMessage === "function") {
-            await sock.newsletterReactMessage(config.CHANNEL_JID, String(sId), "🎧");
-            console.log(`✅ Auto-reacted 🎧 to Channel post #${sId}`);
-          }
-        } catch (e) {}
-        continue;
-      }
 
       const type = getContentType(mek.message);
       const isGroup = from.endsWith("@g.us");
@@ -304,7 +275,7 @@ async function getAudioBuffer(videoUrl) {
       } else if (dlUrl) {
         console.log(`ℹ️ Asitha fo=${fmt.fo} returned googlevideo URL, trying next format...`);
       }
-    } catch (e) {
+        } catch (e) {
       console.log(`⚠️ Asitha fo=${fmt.fo} failed:`, e.response?.status || e.message);
     }
   }
@@ -419,12 +390,12 @@ _Use Headphones For Best Experience... 🎧_
 
 > © ᴩᴏᴡᴇʀᴇᴅ ʙʏ ɴᴇᴛʜᴍɪɴᴀ ᴏꜰᴄ ᴄᴏᴍᴍᴜɴɪᴛʏ 🎶 ||`;
 
-            const sentImageMsg = await sock.sendMessage(config.CHANNEL_JID, {
+    const sentImageMsg = await sock.sendMessage(config.CHANNEL_JID, {
       image: { url: video.thumbnail },
       caption: templateCaption
     });
 
-    const sentAudioMsg = await sock.sendMessage(
+    await sock.sendMessage(
       config.CHANNEL_JID,
       {
         audio: oggBuffer,
@@ -434,28 +405,7 @@ _Use Headphones For Best Experience... 🎧_
       { quoted: sentImageMsg }
     );
 
-           // Channel එකේ Template Post එකටයි Voice Note එකටයි දෙකටම "🎧" React කිරීම
-    try {
-      console.log("📢 Sent Image Key:", JSON.stringify(sentImageMsg?.key));
-      const imgServerId =
-        sentImageMsg?.key?.server_id ||
-        sentImageMsg?.message?.newsletterAdminMetadata?.id ||
-        sentImageMsg?.server_id;
-      const audServerId =
-        sentAudioMsg?.key?.server_id ||
-        sentAudioMsg?.message?.newsletterAdminMetadata?.id ||
-        sentAudioMsg?.server_id;
-
-      if (typeof sock.newsletterReactMessage === "function") {
-        if (imgServerId) await sock.newsletterReactMessage(config.CHANNEL_JID, String(imgServerId), "🎧");
-        if (audServerId) await sock.newsletterReactMessage(config.CHANNEL_JID, String(audServerId), "🎧");
-      }
-    } catch (reactErr) {
-      console.log("⚠️ Channel React Error:", reactErr.message);
-    }
-
-
-        await sock.sendMessage(from, { react: { text: "✅", key: mek.key } });
+    await sock.sendMessage(from, { react: { text: "✅", key: mek.key } });
     await reply(`✅ *${video.title}*\n📢 Channel එකට සාර්ථකව upload වුණා! (${roleLabel}: *${adminName}*)`);
   } catch (err) {
     console.error("Song Upload Error:", err.message);
@@ -465,5 +415,3 @@ _Use Headphones For Best Experience... 🎧_
 }
 
 ensureSessionFile();
-
-

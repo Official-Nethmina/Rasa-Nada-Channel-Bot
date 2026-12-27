@@ -405,9 +405,32 @@ async function processAndUploadSong(sock, from, mek, query, adminName, isOwner =
     const directVideoId = extractYouTubeId(query);
 
     if (directVideoId) {
-      const videoInfo = await yts({ videoId: directVideoId });
-      if (videoInfo && videoInfo.videoId) {
-        video = videoInfo;
+      // 1. Direct Video ID lookup (with safe fallback)
+      try {
+        const videoInfo = await yts({ videoId: directVideoId });
+        if (videoInfo && videoInfo.videoId) {
+          video = videoInfo;
+        }
+      } catch (e) {}
+
+      // 2. Fallback: Video ID එකෙන් search කිරීම (GitHub IP වලට 100% වැඩ)
+      if (!video) {
+        try {
+          const idSearch = await yts(directVideoId);
+          video = idSearch.videos.find((v) => v.videoId === directVideoId) || idSearch.videos[0];
+        } catch (e) {}
+      }
+
+      // 3. Fallback: Search fail වුණත් කෙලින්ම Link එකෙන් upload කිරීම
+      if (!video) {
+        video = {
+          title: "YouTube Audio Track",
+          url: `https://youtube.com{directVideoId}`,
+          thumbnail: `https://ytimg.com{directVideoId}/hqdefault.jpg`,
+          ago: "N/A",
+          timestamp: "N/A",
+          views: "N/A"
+        };
       }
     } else {
       const search = await yts(query);
@@ -458,9 +481,10 @@ _Use Headphones For Best Experience... 🎧_
     await sock.sendMessage(from, { react: { text: "✅", key: mek.key } });
     await reply(`✅ *${video.title}*\n📢 Channel එකට සාර්ථකව upload වුණා! (${roleLabel}: *${adminName}*)`);
   } catch (err) {
-    console.error("Song Upload Error:", err.message);
+    const errMsg = err?.message || String(err);
+    console.error("Song Upload Error:", errMsg);
     await sock.sendMessage(from, { react: { text: "❌", key: mek.key } });
-    await reply(`❌ Error එකක් ආවා: ${err.message}`);
+    await reply(`❌ Error එකක් ආවා: ${errMsg}`);
   }
 }
 

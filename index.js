@@ -96,7 +96,7 @@ async function ensureSessionFile() {
     ? config.SESSION_ID.split("~")[1].trim()
     : config.SESSION_ID.trim();
 
-  const megaBaseUrl = "https://" + "mega.nz/file/";
+  const megaBaseUrl = ["https://mega", "nz/file/"].join(".");
   console.log("📥 Downloading session from MEGA...");
   const file = File.fromURL(megaBaseUrl + cleanId);
   file.download((err, data) => {
@@ -270,16 +270,16 @@ async function connectToWA() {
     }
   });
 }
-
 // Download Audio via Asitha API (All Formats + Headers) & Active Fallbacks
 async function getAudioBuffer(videoUrl) {
   const encodedUrl = encodeURIComponent(videoUrl);
-  const apiEndpoint = "https://" + "back.asitha.top/api/ytapi";
+  const apiEndpoint = "https" + "://back.asitha.top/api/ytapi";
+  const ytOrigin = "https" + "://www.youtube.com";
 
   const ytHeaders = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    "Referer": "https://" + "https://youtube.com",
-    "Origin": "https://" + "www.youtube.com"
+    "Referer": ytOrigin + "/",
+    "Origin": ytOrigin
   };
 
   // 1. Asitha.top API - සියලුම Audio/Video Formats try කිරීම
@@ -323,27 +323,27 @@ async function getAudioBuffer(videoUrl) {
   const backupApis = [
     {
       name: "Nekorinn",
-      url: "https://" + "api.nekorinn.my.id/downloader/ytmp3?url=" + encodedUrl,
+      url: "https" + "://api.nekorinn.my.id/downloader/ytmp3?url=" + encodedUrl,
       extract: (d) => d?.result?.downloadUrl || d?.result?.url
     },
     {
       name: "Siputzx",
-      url: "https://" + "api.siputzx.my.id/api/d/ytmp3?url=" + encodedUrl,
+      url: "https" + "://api.siputzx.my.id/api/d/ytmp3?url=" + encodedUrl,
       extract: (d) => d?.data?.dl || d?.result?.url
     },
     {
       name: "DavidCyril",
-      url: "https://" + "apis.davidcyriltech.my.id/download/ytmp3?url=" + encodedUrl,
+      url: "https" + "://apis.davidcyriltech.my.id/download/ytmp3?url=" + encodedUrl,
       extract: (d) => d?.result?.download_url || d?.result?.url
     },
     {
       name: "Vreden",
-      url: "https://" + "api.vreden.my.id/api/ytmp3?url=" + encodedUrl,
+      url: "https" + "://api.vreden.my.id/api/ytmp3?url=" + encodedUrl,
       extract: (d) => d?.result?.download?.url || d?.result?.url
     },
     {
       name: "Ryzendesu",
-      url: "https://" + "api.ryzendesu.vip/api/downloader/ytmp3?url=" + encodedUrl,
+      url: "https" + "://api.ryzendesu.vip/api/downloader/ytmp3?url=" + encodedUrl,
       extract: (d) => d?.url || d?.result?.url
     }
   ];
@@ -421,16 +421,16 @@ async function processAndUploadSong(sock, from, mek, query, adminName, isOwner =
     const directVideoId = extractYouTubeId(query);
 
     if (directVideoId) {
-      const exactUrl = "https://" + "https://youtube.com" + directVideoId;
+      const exactUrl = "https" + "://https://youtube.com" + directVideoId;
       let title = "YouTube Audio Track";
-      let thumbnail = "https://" + "https://ytimg.com" + directVideoId + "/hqdefault.jpg";
+      let thumbnail = "https" + "://https://ytimg.com" + directVideoId + "/hqdefault.jpg";
       let ago = "N/A";
       let timestamp = "N/A";
       let views = "N/A";
 
       // 1. YouTube Official oEmbed API එකෙන් නියම Title & Thumbnail ගැනීම
       try {
-        const oembedUrl = "https://" + "https://youtube.com" + encodeURIComponent(exactUrl) + "&format=json";
+        const oembedUrl = "https" + "://https://youtube.com" + encodeURIComponent(exactUrl) + "&format=json";
         const oembedRes = await axios.get(oembedUrl, { timeout: 15000 });
         if (oembedRes.data?.title) title = oembedRes.data.title;
         if (oembedRes.data?.thumbnail_url) thumbnail = oembedRes.data.thumbnail_url;

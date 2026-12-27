@@ -233,88 +233,108 @@ async function connectToWA() {
   });
 }
 
-// Download Audio via Asitha.top API + Fallbacks
-async function getAudioBuffer(videoUrl) {
+// Download Audio via Multiple Reliable APIs + SoundCloud Fallback
+async function getAudioBuffer(videoUrl, songTitle = "") {
+  const encodedUrl = encodeURIComponent(videoUrl);
   const apiEndpoint = "https://" + "back.asitha.top/api/ytapi";
 
-  const formatsToTry = [
-    { fo: "2", qu: "128" },
-    { fo: "0", qu: "128" },
-    { fo: "mp3", qu: "128" }
-  ];
-
-  for (const fmt of formatsToTry) {
+  // 1. Asitha.top API (fo: 2, 1)
+  for (const fmt of [{ fo: "2", qu: "128" }, { fo: "1", qu: "144" }]) {
     try {
       const res = await axios.get(apiEndpoint, {
         params: { url: videoUrl, fo: fmt.fo, qu: fmt.qu },
         headers: { Authorization: `Bearer ${config.API_KEY}` },
-        timeout: 90000
+        timeout: 45000
       });
-
       const d = res.data;
-      const dlUrl =
-        d?.downloadData?.url ||
-        d?.result?.dl_link ||
-        d?.result?.url ||
-        d?.dl_link ||
-        d?.url;
-
+      const dlUrl = d?.downloadData?.url || d?.result?.dl_link || d?.result?.url || d?.dl_link || d?.url;
       if (dlUrl && !dlUrl.includes("googlevideo.com")) {
-        const audioRes = await axios.get(dlUrl, {
-          responseType: "arraybuffer",
-          headers: {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
-          },
-          timeout: 90000
-        });
-        const contentType = String(audioRes.headers["content-type"] || "").toLowerCase();
-        if (!contentType.includes("text/html") && audioRes.data && audioRes.data.byteLength > 50000) {
+        const audioRes = await axios.get(dlUrl, { responseType: "arraybuffer", timeout: 60000 });
+        const ct = String(audioRes.headers["content-type"] || "").toLowerCase();
+        if (!ct.includes("text/html") && audioRes.data && audioRes.data.byteLength > 50000) {
           console.log(`✅ Downloaded via Asitha API (fo=${fmt.fo})`);
           return Buffer.from(audioRes.data);
         }
-      } else if (dlUrl) {
-        console.log(`ℹ️ Asitha fo=${fmt.fo} returned googlevideo URL, trying next format...`);
       }
-        } catch (e) {
-      console.log(`⚠️ Asitha fo=${fmt.fo} failed:`, e.response?.status || e.message);
+    } catch (e) {
+      console.log(`⚠️ Asitha fo=${fmt.fo} skipped:`, e.response?.status || e.message);
     }
   }
 
-  const encodedUrl = encodeURIComponent(videoUrl);
-  const backupApis = [
+  // 2. Multi-API YouTube MP3 Fallbacks
+  const ytApis = [
+    {
+      name: "Agatz",
+      url: "https://" + `api.agatz.xyz/api/ytmp3?url=${encodedUrl}`,
+      extract: (d) => d?.data?.downloadUrl || d?.data?.url || d?.result?.url
+    },
+    {
+      name: "Ryzendesu",
+      url: "https://" + `api.ryzendesu.vip/api/downloader/ytmp3?url=${encodedUrl}`,
+      extract: (d) => d?.url || d?.result?.url
+    },
+    {
+      name: "Vreden",
+      url: "https://" + `api.vreden.my.id/api/ytmp3?url=${encodedUrl}`,
+      extract: (d) => d?.result?.download?.url || d?.result?.url
+    },
     {
       name: "DavidCyril",
       url: "https://" + `apis.davidcyriltech.my.id/download/ytmp3?url=${encodedUrl}`,
       extract: (d) => d?.result?.download_url || d?.result?.url
     },
     {
-      name: "Siputzx",
-      url: "https://" + `api.siputzx.my.id/api/d/ytmp3?url=${encodedUrl}`,
-      extract: (d) => d?.data?.dl || d?.result?.url
+      name: "GiftedTech",
+      url: "https://" + `api.giftedtech.web.id/api/download/dlmp3?apikey=gifted&url=${encodedUrl}`,
+      extract: (d) => d?.result?.download_url || d?.result?.url
     }
   ];
 
-  for (const api of backupApis) {
+  for (const api of ytApis) {
     try {
-      const res = await axios.get(api.url, { timeout: 45000 });
+      const res = await axios.get(api.url, { timeout: 35000 });
       const dlUrl = api.extract(res.data);
-      if (dlUrl) {
+      if (dlUrl && !dlUrl.includes("googlevideo.com")) {
         const audioRes = await axios.get(dlUrl, {
           responseType: "arraybuffer",
+          headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" },
           timeout: 60000
         });
-        const contentType = String(audioRes.headers["content-type"] || "").toLowerCase();
-        if (!contentType.includes("text/html") && audioRes.data && audioRes.data.byteLength > 50000) {
+        const ct = String(audioRes.headers["content-type"] || "").toLowerCase();
+        if (!ct.includes("text/html") && audioRes.data && audioRes.data.byteLength > 50000) {
           console.log(`✅ Downloaded via ${api.name}`);
           return Buffer.from(audioRes.data);
         }
       }
     } catch (e) {
-      console.log(`⚠️ ${api.name} failed...`);
+      console.log(`⚠️ ${api.name} failed, trying next...`);
     }
   }
 
-  throw new Error("Audio download කරගන්න බැරි වුණා.");
+  // 3. Ultimate Fallback: SoundCloud Search & Download
+  if (songTitle) {
+    try {
+      const scSearchUrl = "https://" + `api.agatz.xyz/api/soundcloud?message=${encodeURIComponent(songTitle)}`;
+      const scRes = await axios.get(scSearchUrl, { timeout: 35000 });
+      const scTrack = Array.isArray(scRes.data?.data) ? scRes.data.data[0] : scRes.data?.data;
+      const scLink = scTrack?.link || scTrack?.url;
+      if (scLink) {
+        const scDlRes = await axios.get("https://" + `api.agatz.xyz/api/soundclouddl?url=${encodeURIComponent(scLink)}`, { timeout: 35000 });
+        const scAudioUrl = scDlRes.data?.data?.download || scDlRes.data?.data?.url;
+        if (scAudioUrl) {
+          const audioRes = await axios.get(scAudioUrl, { responseType: "arraybuffer", timeout: 60000 });
+          if (audioRes.data && audioRes.data.byteLength > 50000) {
+            console.log("✅ Downloaded via SoundCloud Fallback!");
+            return Buffer.from(audioRes.data);
+          }
+        }
+      }
+    } catch (e) {
+      console.log("⚠️ SoundCloud fallback failed:", e.message);
+    }
+  }
+
+  throw new Error("Audio download කරගන්න බැරි වුණා. තත්පර කිහිපයකින් නැවත උත්සාහ කරන්න.");
 }
 
 // Audio Buffer එක WhatsApp Voice Note (OGG/Opus) Format එකට Convert කිරීම
@@ -371,7 +391,7 @@ async function processAndUploadSong(sock, from, mek, query, adminName, isOwner =
 
     await sock.sendMessage(from, { react: { text: "⬇️", key: mek.key } });
 
-    const rawBuffer = await getAudioBuffer(video.url);
+    const rawBuffer = await getAudioBuffer(video.url, video.title);
     const oggBuffer = await convertToOggOpus(rawBuffer);
 
     const roleLabel = isOwner ? "𝙾𝚆𝙽𝙴𝚁" : "𝙰𝙳𝙼𝙸𝙽";

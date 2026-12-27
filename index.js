@@ -270,6 +270,7 @@ async function connectToWA() {
     }
   });
 }
+
 // Download Audio via Asitha API (All Formats + Headers) & Active Fallbacks
 async function getAudioBuffer(videoUrl) {
   const encodedUrl = encodeURIComponent(videoUrl);

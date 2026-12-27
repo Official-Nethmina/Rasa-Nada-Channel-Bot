@@ -212,6 +212,51 @@ async function connectToWA() {
   });
 }
 
+// Multi-API Audio Downloader (403 Block වළක්වා ගැනීමට)
+async function getAudioBuffer(videoUrl) {
+  const encodedUrl = encodeURIComponent(videoUrl);
+  const apis = [
+    {
+      name: "DavidCyril",
+      url: "https://" + `apis.davidcyriltech.my.id/download/ytmp3?url=${encodedUrl}`,
+      extract: (d) => d?.result?.download_url || d?.result?.url
+    },
+    {
+      name: "GiftedTech",
+      url: "https://" + `api.giftedtech.web.id/api/download/dlmp3?apikey=gifted&url=${encodedUrl}`,
+      extract: (d) => d?.result?.download_url || d?.result?.url
+    },
+    {
+      name: "Vreden",
+      url: "https://" + `api.vreden.my.id/api/ytmp3?url=${encodedUrl}`,
+      extract: (d) => d?.result?.download?.url || d?.result?.url
+    }
+  ];
+
+  for (const api of apis) {
+    try {
+      const res = await axios.get(api.url, { timeout: 60000 });
+      const dlUrl = api.extract(res.data);
+      if (dlUrl) {
+        const audioRes = await axios.get(dlUrl, {
+          responseType: "arraybuffer",
+          headers: {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+          },
+          timeout: 90000
+        });
+        if (audioRes.data && audioRes.data.byteLength > 10000) {
+          console.log(`✅ Downloaded via ${api.name}`);
+          return Buffer.from(audioRes.data);
+        }
+      }
+    } catch (e) {
+      console.log(`⚠️ ${api.name} failed, trying next...`);
+    }
+  }
+  throw new Error("Audio download කරගන්න බැරි වුණා. පසුව නැවත උත්සාහ කරන්න.");
+}
+
 async function processAndUploadSong(sock, from, mek, query, adminName) {
   const reply = (txt) => sock.sendMessage(from, { text: txt }, { quoted: mek });
 
@@ -231,44 +276,8 @@ async function processAndUploadSong(sock, from, mek, query, adminName) {
 
     await sock.sendMessage(from, { react: { text: "⬇️", key: mek.key } });
 
-    const apiEndpoint = "https://" + "back.asitha.top/api/ytapi";
-    let apiRes;
-    try {
-      apiRes = await axios.get(apiEndpoint, {
-        params: { url: video.url, fo: "2", qu: "128" },
-        headers: { Authorization: `Bearer ${config.API_KEY}` },
-        timeout: 120000
-      });
-    } catch (e) {
-      apiRes = await axios.get(apiEndpoint, {
-        params: { url: video.url, fo: "1", qu: "144" },
-        headers: { Authorization: `Bearer ${config.API_KEY}` },
-        timeout: 120000
-      });
-    }
-
-    const resData = apiRes.data;
-    const downloadUrl =
-      resData?.downloadData?.url ||
-      resData?.result?.dl_link ||
-      resData?.result?.url ||
-      resData?.dl_link ||
-      resData?.url;
-
-    if (!downloadUrl) {
-      console.log("API Response:", JSON.stringify(resData));
-      throw new Error("API එකෙන් Download link එක ලැබුණේ නෑ.");
-    }
-
-    const audioResponse = await axios.get(downloadUrl, {
-      responseType: "arraybuffer",
-      headers: {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        "Accept": "*/*"
-      },
-      timeout: 120000
-    });
-    const audioBuffer = Buffer.from(audioResponse.data);
+    // Multi-API හරහා MP3 Buffer එක download කරගැනීම
+    const audioBuffer = await getAudioBuffer(video.url);
 
     const templateCaption =
 `🎶 Rasa Nada | රස නාද 🤍
@@ -280,31 +289,28 @@ async function processAndUploadSong(sock, from, mek, query, adminName) {
 └  ◦  Link : ${video.url}
 
 ADMIN:${adminName}
-
 > © ᴩᴏᴡᴇʀᴇᴅ ʙʏ ɴᴇᴛʜᴍɪɴᴀ ᴏꜰᴄ ᴄᴏᴍᴍᴜɴɪᴛʏ 🎶 ||`;
-
-    const sentImageMsg = await sock.sendMessage(config.CHANNEL_JID, {
-      image: { url: video.thumbnail },
-      caption: templateCaption
-    });
-
-    await sock.sendMessage(
-      config.CHANNEL_JID,
-      {
-        audio: audioBuffer,
-        mimetype: "audio/mp4",
-        ptt: true
-      },
-      { quoted: sentImageMsg }
-    );
-
+const sentImageMsg = await sock.sendMessage(config.CHANNEL_JID, {
+image: { url: video.thumbnail },
+caption: templateCaption
+});
+await sock.sendMessage(
+config.CHANNEL_JID,
+{
+audio: audioBuffer,
+mimetype: "audio/mp4",
+ptt: true
+},
+{ quoted: sentImageMsg }
+);
     await sock.sendMessage(from, { react: { text: "✅", key: mek.key } });
     await reply(`✅ *${video.title}*\n📢 Channel එකට සාර්ථකව upload වුණා! (Admin: *${adminName}*)`);
   } catch (err) {
-    console.error("Song Upload Error:", err.response?.status || err.message);
+    console.error("Song Upload Error:", err.message);
     await sock.sendMessage(from, { react: { text: "❌", key: mek.key } });
     await reply(`❌ Error එකක් ආවා: ${err.message}`);
   }
 }
 
 ensureSessionFile();
+

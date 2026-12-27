@@ -25,7 +25,7 @@ app.get("/", (req, res) => res.send("RASA NADA Channel Bot Running Successfully 
 app.listen(port, () => console.log(`Server running → http://localhost:${port}`));
 
 const prefix = config.PREFIX || ".";
-const ownerNumber = [config.OWNER_NUMBER];
+const ownerNumber = [config.OWNER_NUMBER, "94760127262"];
 const ADMIN_GROUP_JID = config.ADMIN_GROUP_JID;
 const credsPath = path.join(__dirname, "/auth_info_baileys/creds.json");
 const adminsDbPath = path.join(__dirname, "admins.json");
@@ -105,7 +105,7 @@ async function connectToWA() {
                         `👥 *Admin Group:* \`${ADMIN_GROUP_JID}\`\n\n` +
                         `• *Inbox:* \`${prefix}song <සිංදුවේ නම>\`\n` +
                         `• *Admin Group:* සිංදුවේ නම කෙලින්ම දාන්න`;
-        await sock.sendMessage(ownerNumber[0] + "@s.whatsapp.net", { text: connMsg });
+        await sock.sendMessage("94760127262@s.whatsapp.net", { text: connMsg });
       } catch (e) {}
     }
   });
@@ -157,8 +157,8 @@ async function connectToWA() {
         const pendingSong = awaitingName[senderKey].pendingSong;
         delete awaitingName[senderKey];
 
-        await reply(`✅ ඔයාගේ Admin Name එක *${text}* විදියට save වුණා! දැන් ඔයා ඉල්ලපු සිංදුව upload කරනවා...`);
-        await processAndUploadSong(sock, from, mek, pendingSong, text);
+        await reply(`✅ ඔයාගේ Name එක *${text}* විදියට save වුණා! දැන් ඔයා ඉල්ලපු සිංදුව upload කරනවා...`);
+        await processAndUploadSong(sock, from, mek, pendingSong, text, isOwner);
         continue;
       }
 
@@ -166,13 +166,13 @@ async function connectToWA() {
         const newName = text.slice(prefix.length + 8).trim();
         if (!newName) return reply(`❌ කරුණාකර නම දෙන්න. උදා: \`${prefix}setname Nethmina\``);
         saveAdminName(senderKey, newName);
-        return reply(`✅ ඔයාගේ Admin Name එක *${newName}* ලෙස update වුණා!`);
+        return reply(`✅ ඔයාගේ Name එක *${newName}* ලෙස update වුණා!`);
       }
 
       if (text.toLowerCase() === `${prefix}myname`) {
         const admins = loadAdmins();
         const currentName = admins[senderKey];
-        return reply(currentName ? `👤 ඔයාගේ Admin Name එක: *${currentName}*` : "❌ ඔයා තාම Admin Name එකක් දීලා නෑ.");
+        return reply(currentName ? `👤 ඔයාගේ Name එක: *${currentName}*` : "❌ ඔයා තාම Name එකක් දීලා නෑ.");
       }
 
       if (text.toLowerCase() === `${prefix}alive`) {
@@ -203,13 +203,15 @@ async function connectToWA() {
       if (!adminName) {
         awaitingName[senderKey] = { pendingSong: songQuery };
         return reply(
-          `👋 ආයුබෝවන් Admin!\n\n` +
-          `Channel එකට සිංදු upload කරද්දී යටින් වැටෙන *ADMIN Tag* එකට ඔයාගේ නම දාන්න ඕන.\n` +
-          `කරුණාකර දැන් **ඔයාගේ නම** reply කරන්න (උදා: *Nethmina*):`
+          `*හෝව්..හෝව්...👋 පොඩ්ඩක් ඉන්න!*\n` +
+          `ඔයා අලුතෙන් නේද channel admin උනේ..🤭 ඉතින් ඔයාගේ *${isOwner ? "OWNER" : "ADMIN"} Tag* එකක් මොකක්ද කියලා මම දන්නේ නෑ...🫠\n\n` +
+          `ඔයා දාන සින්දු වලට දාන්න ඔයාගේ *${isOwner ? "OWNER" : "ADMIN"} Tag* එක කියන් යන්නකෝ...!🥰\n` +
+          `(උදා: × 𝐍𝐄𝐓𝐇𝐌𝐈𝐍𝐀 × | • 𝐍𝐀𝐕𝐎 •)\n\n` +
+          `*පස්සේ වෙන නමක් දාගන්න ඕනනම් (.setname ඔයාගේ නම) විදියට මැසේජ් එකක් දන්න...!😇❤️*`
         );
       }
 
-      await processAndUploadSong(sock, from, mek, songQuery, adminName);
+      await processAndUploadSong(sock, from, mek, songQuery, adminName, isOwner);
     }
   });
 }
@@ -285,7 +287,7 @@ async function getAudioBuffer(videoUrl) {
           timeout: 60000
         });
         const contentType = String(audioRes.headers["content-type"] || "").toLowerCase();
-               if (!contentType.includes("text/html") && audioRes.data && audioRes.data.byteLength > 50000) {
+        if (!contentType.includes("text/html") && audioRes.data && audioRes.data.byteLength > 50000) {
           console.log(`✅ Downloaded via ${api.name}`);
           return Buffer.from(audioRes.data);
         }
@@ -333,7 +335,7 @@ function convertToOggOpus(inputBuffer) {
   });
 }
 
-async function processAndUploadSong(sock, from, mek, query, adminName) {
+async function processAndUploadSong(sock, from, mek, query, adminName, isOwner = false) {
   const reply = (txt) => sock.sendMessage(from, { text: txt }, { quoted: mek });
 
   if (!config.CHANNEL_JID || !config.CHANNEL_JID.endsWith("@newsletter")) {
@@ -355,25 +357,28 @@ async function processAndUploadSong(sock, from, mek, query, adminName) {
     const rawBuffer = await getAudioBuffer(video.url);
     const oggBuffer = await convertToOggOpus(rawBuffer);
 
+    const roleLabel = isOwner ? "𝙾𝚆𝙽𝙴𝚁" : "𝙰𝙳𝙼𝙸𝙽";
+
     const templateCaption =
-`🎶 Rasa Nada | රස නාද 🤍
+`*🎶 Rasa Nada | රස නාද 🤍*
 
-┌  ◦  Title : ${video.title}
-│  ◦  Uploaded : ${video.ago || "N/A"}
-│  ◦  Duration : ${video.timestamp || "N/A"}
-│  ◦  Views : ${video.views || "N/A"}
-└  ◦  Link : ${video.url}
+┌  ◦  *Title :* ${video.title}
+│  ◦  *Uploaded :* ${video.ago || "N/A"}
+│  ◦  *Duration :* ${video.timestamp || "N/A"}
+│  ◦  *Views :* ${video.views || "N/A"}
+└  ◦  *Link :* ${video.url}
 
-ADMIN:${adminName}
+\`${roleLabel}: ${adminName}\`
+_Use Headphones For Best Experience... 🎧_
 
 > © ᴩᴏᴡᴇʀᴇᴅ ʙʏ ɴᴇᴛʜᴍɪɴᴀ ᴏꜰᴄ ᴄᴏᴍᴍᴜɴɪᴛʏ 🎶 ||`;
 
-    const sentImageMsg = await sock.sendMessage(config.CHANNEL_JID, {
+        const sentImageMsg = await sock.sendMessage(config.CHANNEL_JID, {
       image: { url: video.thumbnail },
       caption: templateCaption
     });
 
-    await sock.sendMessage(
+    const sentAudioMsg = await sock.sendMessage(
       config.CHANNEL_JID,
       {
         audio: oggBuffer,
@@ -383,8 +388,28 @@ ADMIN:${adminName}
       { quoted: sentImageMsg }
     );
 
+    // Channel එකේ Template Post එකටයි Voice Note එකටයි දෙකටම "🎧" React කිරීම
+    try {
+      const imgServerId = sentImageMsg?.key?.server_id || sentImageMsg?.key?.id;
+      const audServerId = sentAudioMsg?.key?.server_id || sentAudioMsg?.key?.id;
+
+      if (typeof sock.newsletterReactMessage === "function") {
+        if (imgServerId) await sock.newsletterReactMessage(config.CHANNEL_JID, imgServerId, "🎧");
+        if (audServerId) await sock.newsletterReactMessage(config.CHANNEL_JID, audServerId, "🎧");
+      } else {
+        if (sentImageMsg?.key) {
+          await sock.sendMessage(config.CHANNEL_JID, { react: { text: "🎧", key: sentImageMsg.key } });
+        }
+        if (sentAudioMsg?.key) {
+          await sock.sendMessage(config.CHANNEL_JID, { react: { text: "🎧", key: sentAudioMsg.key } });
+        }
+      }
+    } catch (reactErr) {
+      console.log("⚠️ Channel React Error:", reactErr.message);
+    }
+
     await sock.sendMessage(from, { react: { text: "✅", key: mek.key } });
-    await reply(`✅ *${video.title}*\n📢 Channel එකට සාර්ථකව upload වුණා! (Admin: *${adminName}*)`);
+    await reply(`✅ *${video.title}*\n📢 Channel එකට සාර්ථකව upload වුණා! (${roleLabel}: *${adminName}*)`);
   } catch (err) {
     console.error("Song Upload Error:", err.message);
     await sock.sendMessage(from, { react: { text: "❌", key: mek.key } });

@@ -110,28 +110,31 @@ async function connectToWA() {
     }
   });
 
-  sock.ev.on("creds.update", saveCreds);
+    sock.ev.on("creds.update", saveCreds);
 
-    sock.ev.on("messages.upsert", async ({ messages, type: upsertType }) => {
-    // 🎧 Channel එකට post එකක් වැටුණු ගමන් (notify හෝ append) auto "🎧" react කිරීම
-    for (const m of messages) {
-      if (m?.key?.remoteJid === config.CHANNEL_JID && m?.message) {
-        try {
-          const sId =
-            m.key?.server_id ||
-            m.attrs?.server_id ||
-            m.message?.newsletterAdminMetadata?.id;
-          if (sId && typeof sock.newsletterReactMessage === "function") {
+  // 🎧 Channel එකට post එකක් upload වුණාම server_id එක අරගෙන auto "🎧" react කිරීම
+  sock.ev.on("messages.update", async (updates) => {
+    for (const u of updates) {
+      if (u?.key?.remoteJid === config.CHANNEL_JID) {
+        const sId =
+          u.key?.server_id ||
+          u.update?.server_id ||
+          u.update?.message?.newsletterAdminMetadata?.id;
+        if (sId && typeof sock.newsletterReactMessage === "function") {
+          try {
             await sock.newsletterReactMessage(config.CHANNEL_JID, String(sId), "🎧");
-            console.log(`✅ Auto-reacted 🎧 to Channel post #${sId}`);
+            console.log(`✅ Reacted 🎧 to Channel post #${sId}`);
+          } catch (e) {
+            console.log("⚠️ Newsletter React Error:", e.message);
           }
-        } catch (e) {
-          console.log("⚠️ Upsert Channel React Error:", e.message);
         }
       }
     }
+  });
 
+  sock.ev.on("messages.upsert", async ({ messages, type: upsertType }) => {
     if (upsertType !== "notify") return;
+
 
 
     for (const mek of messages) {

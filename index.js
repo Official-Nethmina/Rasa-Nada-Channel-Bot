@@ -214,7 +214,7 @@ async function connectToWA() {
   });
 }
 
-// Multi-API Audio Downloader
+// Download Audio via APIs or yt-dlp Fallback
 async function getAudioBuffer(videoUrl) {
   const encodedUrl = encodeURIComponent(videoUrl);
   const apis = [
@@ -237,7 +237,7 @@ async function getAudioBuffer(videoUrl) {
 
   for (const api of apis) {
     try {
-      const res = await axios.get(api.url, { timeout: 60000 });
+      const res = await axios.get(api.url, { timeout: 45000 });
       const dlUrl = api.extract(res.data);
       if (dlUrl) {
         const audioRes = await axios.get(dlUrl, {
@@ -245,10 +245,12 @@ async function getAudioBuffer(videoUrl) {
           headers: {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
           },
-          timeout: 90000
+          timeout: 60000
         });
-        if (audioRes.data && audioRes.data.byteLength > 10000) {
-          console.log(`✅ Downloaded via ${api.name}`);
+        const contentType = String(audioRes.headers["content-type"] || "").toLowerCase();
+        // HTML error page එකක් නෙවෙයි, ඇත්ත audio/media file එකක්ද කියලා check කිරීම
+        if (!contentType.includes("text/html") && audioRes.data && audioRes.data.byteLength > 50000) {
+          console.log(`✅ Downloaded via ${api.name} (${contentType})`);
           return Buffer.from(audioRes.data);
         }
       }
@@ -256,14 +258,37 @@ async function getAudioBuffer(videoUrl) {
       console.log(`⚠️ ${api.name} failed, trying next...`);
     }
   }
-  throw new Error("Audio download කරගන්න බැරි වුණා. පසුව නැවත උත්සාහ කරන්න.");
-}
 
-// MP3 Buffer එක WhatsApp Voice Note (OGG/Opus) Format එකට Convert කිරීම
+  // Fallback: yt-dlp මගින් කෙලින්ම audio download කිරීම
+  console.log("🔄 Falling back to yt-dlp...");
+  return new Promise((resolve, reject) => {
+    const tempFile = path.join(__dirname, `ytdlp_${Date.now()}.m4a`);
+    const ytdlpArgs = [
+      "-f", "bestaudio[ext=m4a]/bestaudio",
+      "--no-playlist",
+      "--no-warnings",
+      "--extractor-args", "youtube:player_client=android,web",
+      "-o", tempFile,
+      videoUrl
+    ];
+
+    execFile("yt-dlp", ytdlpArgs, { timeout: 120000 }, (err) => {
+      if (err || !fs.existsSync(tempFile)) {
+        if (fs.existsSync(tempFile)) fs.unlinkSync(tempFile);
+        return reject(new Error("Audio download කරගන්න බැරි වුණා (APIs & yt-dlp failed)."));
+      }
+      const buf = fs.readFileSync(tempFile);
+      fs.unlinkSync(tempFile);
+      console.log("✅ Downloaded via yt-dlp!");
+      resolve(buf);
+});
+});
+}
+// Audio Buffer එක WhatsApp Voice Note (OGG/Opus) Format එකට Convert කිරීම
 function convertToOggOpus(inputBuffer) {
   return new Promise((resolve, reject) => {
     const id = Date.now() + "_" + Math.floor(Math.random() * 1000);
-    const inputPath = path.join(__dirname, `temp_in_${id}.mp3`);
+    const inputPath = path.join(__dirname, `temp_in_${id}.audio`);
     const outputPath = path.join(__dirname, `temp_out_${id}.ogg`);
 
     fs.writeFileSync(inputPath, inputBuffer);
@@ -271,6 +296,7 @@ function convertToOggOpus(inputBuffer) {
     const args = [
       "-y",
       "-i", inputPath,
+      "-vn",
       "-c:a", "libopus",
       "-b:a", "64k",
       "-vbr", "on",
@@ -288,51 +314,64 @@ function convertToOggOpus(inputBuffer) {
       }
       const oggBuffer = fs.readFileSync(outputPath);
       if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath);
-resolve(oggBuffer);
-});
-});
+      resolve(oggBuffer);
+    });
+  });
 }
+
 async function processAndUploadSong(sock, from, mek, query, adminName) {
-const reply = (txt) => sock.sendMessage(from, { text: txt }, { quoted: mek });
-if (!config.CHANNEL_JID || !config.CHANNEL_JID.endsWith("@newsletter")) {
-return reply("❌ CHANNEL_JID එක හරියට set කරලා නෑ!");
-}
-try {
-await sock.sendMessage(from, { react: { text: "🔍", key: mek.key } });
-const search = await yts(query);
-const video = search.videos[0];
-if (!video) {
-await sock.sendMessage(from, { react: { text: "❌", key: mek.key } });
-return reply("❌ YouTube එකේ ඒ සිංදුව හොයාගන්න බැරි වුණා.");
-}
-await sock.sendMessage(from, { react: { text: "⬇️", key: mek.key } });
-// 1. Download MP3 & Convert to WhatsApp OGG/Opus Voice Note
-const rawBuffer = await getAudioBuffer(video.url);
-const oggBuffer = await convertToOggOpus(rawBuffer);
-const templateCaption =
+  const reply = (txt) => sock.sendMessage(from, { text: txt }, { quoted: mek });
+
+  if (!config.CHANNEL_JID || !config.CHANNEL_JID.endsWith("@newsletter")) {
+    return reply("❌ *CHANNEL_JID* එක හරියට set කරලා නෑ!");
+  }
+
+  try {
+    await sock.sendMessage(from, { react: { text: "🔍", key: mek.key } });
+
+    const search = await yts(query);
+    const video = search.videos[0];
+    if (!video) {
+      await sock.sendMessage(from, { react: { text: "❌", key: mek.key } });
+      return reply("❌ YouTube එකේ ඒ සිංදුව හොයාගන්න බැරි වුණා.");
+    }
+
+    await sock.sendMessage(from, { react: { text: "⬇️", key: mek.key } });
+
+    // 1. Download Audio & Convert to WhatsApp OGG/Opus Voice Note
+    const rawBuffer = await getAudioBuffer(video.url);
+    const oggBuffer = await convertToOggOpus(rawBuffer);
+
+    const templateCaption =
 `🎶 Rasa Nada | රස නාද 🤍
+
 ┌  ◦  Title : ${video.title}
 │  ◦  Uploaded : ${video.ago || "N/A"}
 │  ◦  Duration : ${video.timestamp || "N/A"}
 │  ◦  Views : ${video.views || "N/A"}
 └  ◦  Link : ${video.url}
+
 ADMIN:${adminName}
-© ᴩᴏᴡᴇʀᴇᴅ ʙʏ ɴᴇᴛʜᴍɪɴᴀ ᴏꜰᴄ ᴄᴏᴍᴍᴜɴɪᴛʏ 🎶 ||`;
-// 2. Send Thumbnail + Template
-const sentImageMsg = await sock.sendMessage(config.CHANNEL_JID, {
-image: { url: video.thumbnail },
-caption: templateCaption
-});
-// 3. Send Quoted Voice Note (OGG/Opus format)
-await sock.sendMessage(
-config.CHANNEL_JID,
-{
-audio: oggBuffer,
-mimetype: "audio/ogg; codecs=opus",
-ptt: true
-},
-{ quoted: sentImageMsg }
-);
+
+> © ᴩᴏᴡᴇʀᴇᴅ ʙʏ ɴᴇᴛʜᴍɪɴᴀ ᴏꜰᴄ ᴄᴏᴍᴍᴜɴɪᴛʏ 🎶 ||`;
+
+    // 2. Send Thumbnail + Template
+    const sentImageMsg = await sock.sendMessage(config.CHANNEL_JID, {
+      image: { url: video.thumbnail },
+      caption: templateCaption
+    });
+
+    // 3. Send Quoted Voice Note (OGG/Opus format)
+    await sock.sendMessage(
+      config.CHANNEL_JID,
+      {
+        audio: oggBuffer,
+        mimetype: "audio/ogg; codecs=opus",
+        ptt: true
+      },
+      { quoted: sentImageMsg }
+    );
+
     await sock.sendMessage(from, { react: { text: "✅", key: mek.key } });
     await reply(`✅ *${video.title}*\n📢 Channel එකට සාර්ථකව upload වුණා! (Admin: *${adminName}*)`);
   } catch (err) {

@@ -114,14 +114,14 @@ async function connectToWA() {
   const { state, saveCreds } = await useMultiFileAuthState(path.join(__dirname, "/auth_info_baileys/"));
   const { version } = await fetchLatestBaileysVersion();
 
-  const sock = makeWASocket({
+    const sock = makeWASocket({
     logger: P({ level: "silent" }),
     printQRInTerminal: false,
     browser: Browsers.ubuntu("Chrome"),
     auth: state,
     version,
     syncFullHistory: false,
-    markOnlineOnConnect: true
+    markOnlineOnConnect: false
   });
 
   sock.ev.on("connection.update", async (update) => {
@@ -132,9 +132,10 @@ async function connectToWA() {
       } else {
         console.log("❌ Logged out! Please generate a new Session ID.");
       }
-    } else if (connection === "open") {
+        } else if (connection === "open") {
       console.log("✅ RASA NADA CHANNEL BOT CONNECTED!");
       try {
+        await sock.sendPresenceUpdate("unavailable");
         const connMsg = `🎶 *RASA NADA CHANNEL BOT CONNECTED*\n\n` +
                         `📢 *Channel JID:* \`${config.CHANNEL_JID}\`\n` +
                         `👥 *Admin Group:* \`${ADMIN_GROUP_JID}\`\n\n` +

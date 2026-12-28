@@ -124,18 +124,36 @@ async function connectToWA() {
     markOnlineOnConnect: false
   });
 
+    // 👻 Bot මැසේජ් යැව්වත් WhatsApp එකේ දිගටම "Online" නොපෙන්වා Last Seen පෙන්වීම
+  const origSendMessage = sock.sendMessage.bind(sock);
+  sock.sendMessage = async (...args) => {
+    const res = await origSendMessage(...args);
+    setTimeout(() => {
+      sock.sendPresenceUpdate("unavailable").catch(() => {});
+    }, 1500);
+    return res;
+  };
+
+  let offlineInterval = null;
+
   sock.ev.on("connection.update", async (update) => {
     const { connection, lastDisconnect } = update;
     if (connection === "close") {
+      if (offlineInterval) clearInterval(offlineInterval);
       if (lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut) {
         connectToWA();
       } else {
         console.log("❌ Logged out! Please generate a new Session ID.");
       }
-        } else if (connection === "open") {
+    } else if (connection === "open") {
       console.log("✅ RASA NADA CHANNEL BOT CONNECTED!");
+      setTimeout(() => sock.sendPresenceUpdate("unavailable").catch(() => {}), 2000);
+      if (offlineInterval) clearInterval(offlineInterval);
+      offlineInterval = setInterval(() => {
+        sock.sendPresenceUpdate("unavailable").catch(() => {});
+      }, 30000);
+
       try {
-        await sock.sendPresenceUpdate("unavailable");
         const connMsg = `🎶 *RASA NADA CHANNEL BOT CONNECTED*\n\n` +
                         `📢 *Channel JID:* \`${config.CHANNEL_JID}\`\n` +
                         `👥 *Admin Group:* \`${ADMIN_GROUP_JID}\`\n\n` +
@@ -145,6 +163,9 @@ async function connectToWA() {
       } catch (e) {}
     }
   });
+
+  sock.ev.on("creds.update", saveCreds);
+
 
   sock.ev.on("creds.update", saveCreds);
 

@@ -437,16 +437,26 @@ async function processAndUploadSong(sock, from, mek, query, adminName, isOwner =
         if (oembedRes.data?.thumbnail_url) thumbnail = oembedRes.data.thumbnail_url;
       } catch (e) {}
 
-      // 2. Duration / Views / Uploaded ගැනීමට exact videoId match එක විතරක් check කිරීම
+      // 2. ලැබුණු Title එකෙන් search කරලා හරියටම videoId match වෙන video එකේ Duration, Views, Uploaded ගැනීම
       try {
-        const idSearch = await yts(directVideoId);
-        const exactMatch = idSearch.videos.find((v) => v.videoId === directVideoId);
+        const searchQuery = title !== "YouTube Audio Track" ? title : directVideoId;
+        const titleSearch = await yts(searchQuery);
+        const exactMatch = titleSearch.videos.find((v) => v.videoId === directVideoId);
         if (exactMatch) {
           title = exactMatch.title || title;
           thumbnail = exactMatch.thumbnail || thumbnail;
           ago = exactMatch.ago || "N/A";
           timestamp = exactMatch.timestamp || "N/A";
           views = exactMatch.views || "N/A";
+        } else {
+          const videoInfo = await yts({ videoId: directVideoId });
+          if (videoInfo && videoInfo.videoId === directVideoId) {
+            title = videoInfo.title || title;
+            thumbnail = videoInfo.thumbnail || thumbnail;
+            ago = videoInfo.ago || "N/A";
+            timestamp = videoInfo.timestamp || "N/A";
+            views = videoInfo.views || "N/A";
+          }
         }
       } catch (e) {}
 

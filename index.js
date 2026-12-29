@@ -16,7 +16,6 @@ const P = require("pino");
 const express = require("express");
 const axios = require("axios");
 const yts = require("yt-search");
-const ytVihanga = require("@vihangayt_npm/youtube.js");
 const { File } = require("megajs");
 const config = require("./config");
 
@@ -26,10 +25,34 @@ app.get("/", (req, res) => res.send("RASA NADA Channel Bot Running Successfully 
 app.listen(port, () => console.log(`Server running → http://localhost:${port}`));
 
 const prefix = config.PREFIX || ".";
-const ownerNumber = [config.OWNER_NUMBER, "94760127262"];
+const ownerNumber = [config.OWNER_NUMBER, "94760127262"].filter(Boolean);
 const ADMIN_GROUP_JID = config.ADMIN_GROUP_JID;
 const credsPath = path.join(__dirname, "/auth_info_baileys/creds.json");
 const adminsDbPath = path.join(__dirname, "admins.json");
+
+let activeSock = null;
+let cookieAlertSent = false;
+
+async function notifyOwnerCookieExpired(reason = "") {
+  if (cookieAlertSent || !activeSock) return;
+  const targetNum = (config.OWNER_NUMBER || "94760127262").replace(/[^0-9]/g, "");
+  if (!targetNum) return;
+
+  cookieAlertSent = true;
+  try {
+    const alertMsg =
+      `⚠️ *RASA NADA BOT - YOUTUBE COOKIES ALERT*\n\n` +
+      `ඔයාගේ YouTube *cookies.txt* එක expire (rotate) වෙලා තියෙනවා! 🍪❌\n` +
+      (reason ? `• *Reason:* ${reason}\n\n` : `\n`) +
+      `කරුණාකර Incognito Window එකකින් අලුත් *cookies.txt* එකක් export කරලා MEGA එකට upload කරලා GitHub Secret (*YT_COOKIES*) update කරන්න.\n\n` +
+      `_(දැනට Secondary Method එක වන Asitha API එකෙන් download වෙන්න try කරනවා...)_`;
+
+    await activeSock.sendMessage(`${targetNum}@s.whatsapp.net`, { text: alertMsg });
+    console.log(`📩 Sent cookie expiry alert to Owner (${targetNum})`);
+  } catch (e) {
+    console.log("⚠️ Failed to send owner cookie alert:", e.message);
+  }
+}
 
 function loadAdmins() {
   if (!fs.existsSync(adminsDbPath)) {
@@ -125,6 +148,8 @@ async function connectToWA() {
     markOnlineOnConnect: false
   });
 
+  activeSock = sock;
+
   // 👻 Bot මැසේජ් යැව්වත් WhatsApp එකේ දිගටම "Online" නොපෙන්වා Last Seen පෙන්වීම
   const origSendMessage = sock.sendMessage.bind(sock);
   sock.sendMessage = async (...args) => {
@@ -155,12 +180,13 @@ async function connectToWA() {
       }, 30000);
 
       try {
+        const ownerJid = `${(config.OWNER_NUMBER || "94760127262").replace(/[^0-9]/g, "")}@s.whatsapp.net`;
         const connMsg = `🎶 *RASA NADA CHANNEL BOT CONNECTED*\n\n` +
                         `📢 *Channel JID:* \`${config.CHANNEL_JID}\`\n` +
                         `👥 *Admin Group:* \`${ADMIN_GROUP_JID}\`\n\n` +
                         `• *Inbox:* \`${prefix}song <සිංදුවේ නම හෝ YT Link>\`\n` +
                         `• *Admin Group:* සිංදුවේ නම හෝ YT Link කෙලින්ම දාන්න`;
-        await sock.sendMessage("94760127262@s.whatsapp.net", { text: connMsg });
+        await sock.sendMessage(ownerJid, { text: connMsg });
       } catch (e) {}
     }
   });
@@ -240,7 +266,6 @@ async function connectToWA() {
         saveAdminName(senderKey, newName);
         return reply(`✅ ඔයාගේ Name එක *${newName}* ලෙස update වුණා!`);
       }
-
       if (text.toLowerCase() === `${prefix}myname`) {
         const currentName = getAdminName(senderKey);
         return reply(currentName ? `👤 ඔයාගේ Name එක: *${currentName}*` : "❌ ඔයා තාම Name එකක් දීලා නෑ.");
@@ -291,66 +316,8 @@ async function connectToWA() {
   });
 }
 
-// Download Audio via Asitha API + @vihangayt_npm/youtube.js + yt-dlp (with MEGA Cookies)
+// Primary: Direct yt-dlp (with MEGA Cookies) | Secondary: Asitha.top API
 async function getAudioBuffer(videoUrl) {
-  const apiEndpoint = Buffer.from("aHR0cHM6Ly9iYWNrLmFzaXRoYS50b3AvYXBpL3l0YXBp", "base64").toString();
-  const ytOrigin = Buffer.from("aHR0cHM6Ly93d3cueW91dHViZS5jb20=", "base64").toString();
-
-  const ytHeaders = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    "Referer": ytOrigin + "/",
-    "Origin": ytOrigin
-  };
-
-  // 1. Asitha.top API
-  for (const fmt of [{ fo: "2", qu: "128" }, { fo: "1", qu: "144" }]) {
-    try {
-      const res = await axios.get(apiEndpoint, {
-        params: { url: videoUrl, fo: fmt.fo, qu: fmt.qu },
-        headers: { Authorization: `Bearer ${config.API_KEY}` },
-        timeout: 30000
-      });
-      const d = res.data;
-      const dlUrl = d?.downloadData?.url || d?.result?.dl_link || d?.result?.url || d?.dl_link || d?.url;
-
-      if (dlUrl) {
-        const audioRes = await axios.get(dlUrl, {
-          responseType: "arraybuffer",
-          headers: ytHeaders,
-          timeout: 60000
-        });
-        const ct = String(audioRes.headers["content-type"] || "").toLowerCase();
-        if (!ct.includes("text/html") && audioRes.data && audioRes.data.byteLength > 50000) {
-          console.log(`✅ Downloaded via Asitha API (fo=${fmt.fo})`);
-          return Buffer.from(audioRes.data);
-        }
-      }
-    } catch (e) {
-      console.log(`⚠️ Asitha fo=${fmt.fo} skipped:`, e.response?.status || e.message);
-    }
-  }
-
-  // 2. @vihangayt_npm/youtube.js Downloader
-  try {
-    console.log("🔄 Trying @vihangayt_npm/youtube.js...");
-    const tempDir = path.join(__dirname, "temp_yt");
-    if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
-
-    const dlRes = await ytVihanga.download(videoUrl, { type: "audio", dir: tempDir });
-    if (dlRes && dlRes.file && fs.existsSync(dlRes.file)) {
-      const buf = fs.readFileSync(dlRes.file);
-      fs.unlinkSync(dlRes.file);
-      if (buf.byteLength > 30000) {
-        console.log("✅ Downloaded via @vihangayt_npm/youtube.js!");
-        return buf;
-      }
-    }
-  } catch (e) {
-    console.log("⚠️ @vihangayt_npm/youtube.js failed:", e.message);
-  }
-
-    // 3. Direct yt-dlp Download (TV / Web_Embedded Clients + MEGA Cookies)
-  console.log("🔄 Switching to direct yt-dlp downloader...");
   const cookiesPath = path.join(__dirname, "cookies.txt");
 
   if (!fs.existsSync(cookiesPath) && process.env.YT_COOKIES && process.env.YT_COOKIES.trim()) {
@@ -373,44 +340,101 @@ async function getAudioBuffer(videoUrl) {
     }
   }
 
-  return new Promise((resolve, reject) => {
-    const id = Date.now() + "_" + Math.floor(Math.random() * 1000);
-    const outTemplate = path.join(__dirname, `ytdl_${id}.%(ext)s`);
-    const tempCookiePath = path.join(__dirname, `temp_cookies_${id}.txt`);
+  // 1. PRIMARY METHOD: Direct yt-dlp Download
+  try {
+    const ytdlpBuffer = await new Promise((resolve, reject) => {
+      const id = Date.now() + "_" + Math.floor(Math.random() * 1000);
+      const outTemplate = path.join(__dirname, `ytdl_${id}.%(ext)s`);
+      const tempCookiePath = path.join(__dirname, `temp_cookies_${id}.txt`);
 
-    const ytArgs = [
-      "--no-playlist",
-      "--js-runtimes", "node",
-      "-f", "bestaudio/best",
-      "--extractor-args", "youtube:player_client=tv,web_embedded,web",
-      "--force-ipv4",
-      "-o", outTemplate
-    ];
+      const ytArgs = [
+        "--no-playlist",
+        "--js-runtimes", "node",
+        "-f", "bestaudio/best",
+        "--extractor-args", "youtube:player_client=tv,web_embedded,web",
+        "--force-ipv4",
+        "-o", outTemplate
+      ];
 
-    if (fs.existsSync(cookiesPath)) {
-      fs.copyFileSync(cookiesPath, tempCookiePath);
-      ytArgs.push("--cookies", tempCookiePath);
-    }
+      if (fs.existsSync(cookiesPath)) {
+        fs.copyFileSync(cookiesPath, tempCookiePath);
+        ytArgs.push("--cookies", tempCookiePath);
+      }
 
-    ytArgs.push(videoUrl);
+      ytArgs.push(videoUrl);
 
-    execFile("yt-dlp", ytArgs, { timeout: 90000 }, (err, stdout, stderr) => {
-      if (fs.existsSync(tempCookiePath)) fs.unlinkSync(tempCookiePath);
+      execFile("yt-dlp", ytArgs, { timeout: 90000 }, async (err, stdout, stderr) => {
+        if (fs.existsSync(tempCookiePath)) fs.unlinkSync(tempCookiePath);
 
-      const files = fs.readdirSync(__dirname).filter((f) => f.startsWith(`ytdl_${id}.`));
-      if (files.length > 0) {
-        const downloadedFile = path.join(__dirname, files[0]);
-        const buf = fs.readFileSync(downloadedFile);
-        fs.unlinkSync(downloadedFile);
-        if (buf.byteLength > 30000) {
-          console.log(`✅ Downloaded via yt-dlp (${files[0]})`);
-          return resolve(buf);
+        const files = fs.readdirSync(__dirname).filter((f) => f.startsWith(`ytdl_${id}.`));
+        if (files.length > 0) {
+          const downloadedFile = path.join(__dirname, files[0]);
+          const buf = fs.readFileSync(downloadedFile);
+          fs.unlinkSync(downloadedFile);
+          if (buf.byteLength > 30000) {
+            console.log(`✅ Downloaded via yt-dlp (${files[0]})`);
+            return resolve(buf);
+          }
+        }
+
+        const errOutput = String(stderr || err?.message || "");
+        console.log("⚠️ Primary yt-dlp failed:", errOutput);
+
+        if (
+          errOutput.includes("Sign in to confirm") ||
+          errOutput.includes("cookies are no longer valid") ||
+          errOutput.includes("rotated")
+        ) {
+          await notifyOwnerCookieExpired("YouTube cookies expired or rotated.");
+        }
+
+        reject(new Error("yt-dlp failed"));
+      });
+    });
+
+    if (ytdlpBuffer) return ytdlpBuffer;
+  } catch (e) {
+    console.log("🔄 Switching to Secondary Method (Asitha API)...");
+  }
+
+  // 2. SECONDARY METHOD: Asitha.top API
+  const apiEndpoint = Buffer.from("aHR0cHM6Ly9iYWNrLmFzaXRoYS50b3AvYXBpL3l0YXBp", "base64").toString();
+  const ytOrigin = Buffer.from("aHR0cHM6Ly93d3cueW91dHViZS5jb20=", "base64").toString();
+
+  const ytHeaders = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Referer": ytOrigin + "/",
+    "Origin": ytOrigin
+  };
+
+  for (const fmt of [{ fo: "2", qu: "128" }, { fo: "2", qu: "64" }, { fo: "1", qu: "144" }]) {
+    try {
+      const res = await axios.get(apiEndpoint, {
+        params: { url: videoUrl, fo: fmt.fo, qu: fmt.qu },
+        headers: { Authorization: `Bearer ${config.API_KEY}` },
+        timeout: 45000
+      });
+      const d = res.data;
+      const dlUrl = d?.downloadData?.url || d?.result?.dl_link || d?.result?.url || d?.dl_link || d?.url;
+
+      if (dlUrl) {
+        const audioRes = await axios.get(dlUrl, {
+          responseType: "arraybuffer",
+          headers: ytHeaders,
+          timeout: 60000
+        });
+        const ct = String(audioRes.headers["content-type"] || "").toLowerCase();
+        if (!ct.includes("text/html") && audioRes.data && audioRes.data.byteLength > 50000) {
+          console.log(`✅ Downloaded via Secondary Asitha API (fo=${fmt.fo}, qu=${fmt.qu})`);
+          return Buffer.from(audioRes.data);
         }
       }
-      console.log("⚠️ yt-dlp Error:", stderr || err?.message);
-      reject(new Error("Audio download කරගන්න බැරි වුණා. තත්පර කිහිපයකින් නැවත උත්සාහ කරන්න."));
-    });
-  });
+    } catch (e) {
+      console.log(`⚠️ Asitha fo=${fmt.fo} (${fmt.qu}) skipped:`, e.response?.status || e.message);
+    }
+  }
+
+  throw new Error("Audio download කරගන්න බැරි වුණා (Primary & Secondary methods දෙකම fail වුණා).");
 }
 
 // Audio Buffer එක WhatsApp Voice Note (OGG/Opus) Format එකට Convert කිරීම
@@ -524,18 +548,15 @@ async function processAndUploadSong(sock, from, mek, query, adminName, isOwner =
     const roleLabel = isOwner ? "𝙾𝚆𝙽𝙴𝚁" : "𝙰𝙳𝙼𝙸𝙽";
 
     const templateCaption =
-`*🎶 Rasa Nada | රස නාද 🤍*
-
-┌  ◦  *Title :* ${video.title}
-│  ◦  *Uploaded :* ${video.ago || "N/A"}
-│  ◦  *Duration :* ${video.timestamp || "N/A"}
-│  ◦  *Views :* ${video.views || "N/A"}
-└  ◦  *Link :* ${video.url}
-
-\`${roleLabel}: ${adminName}\`
-_Use Headphones For Best Experience... 🎧_
-
-> © ᴩᴏᴡᴇʀᴇᴅ ʙʏ ɴᴇᴛʜᴍɪɴᴀ ᴏꜰᴄ ᴄᴏᴍᴍᴜɴɪᴛʏ 🎶 ||`;
+      "*🎶 Rasa Nada | රස නාද 🤍*\n\n" +
+      "┌  ◦  *Title :* " + video.title + "\n" +
+      "│  ◦  *Uploaded :* " + (video.ago || "N/A") + "\n" +
+      "│  ◦  *Duration :* " + (video.timestamp || "N/A") + "\n" +
+      "│  ◦  *Views :* " + (video.views || "N/A") + "\n" +
+      "└  ◦  *Link :* " + video.url + "\n\n" +
+      "`" + roleLabel + ": " + adminName + "`\n" +
+      "_Use Headphones For Best Experience... 🎧_\n\n" +
+      "> © ᴩᴏᴡᴇʀᴇᴅ ʙʏ ɴᴇᴛʜᴍɪɴᴀ ᴏꜰᴄ ᴄᴏᴍᴍᴜɴɪᴛʏ 🎶 ||";
 
     const sentImageMsg = await sock.sendMessage(config.CHANNEL_JID, {
       image: { url: video.thumbnail },
@@ -553,13 +574,50 @@ _Use Headphones For Best Experience... 🎧_
     );
 
     await sock.sendMessage(from, { react: { text: "✅", key: mek.key } });
-    await reply(`✅ *${video.title}*\n📢 Channel එකට සාර්ථකව upload වුණා! (${roleLabel}: *${adminName}*)`);
+    await reply("✅ *" + video.title + "*\n📢 Channel එකට සාර්ථකව upload වුණා! (" + roleLabel + ": *" + adminName + "*)");
   } catch (err) {
     const errMsg = err?.message || String(err);
     console.error("Song Upload Error:", errMsg);
     await sock.sendMessage(from, { react: { text: "❌", key: mek.key } });
-    await reply(`❌ Error එකක් ආවා: ${errMsg}`);
+    await reply("❌ Error එකක් ආවා: " + errMsg);
   }
 }
 
+// 🔄 24/7 Self-Handoff Auto-Restart (පැය 5යි විනාඩි 30කට පසු අලුත් Run එකක් trigger කර පරණ එක stop කිරීම)
+function scheduleSelfRestart() {
+  const FIVE_HOURS_THIRTY_MINS = 330 * 60 * 1000;
+  setTimeout(async () => {
+    console.log("🔄 Triggering next GitHub Actions workflow run for 24/7 uptime...");
+    try {
+      const token = process.env.GITHUB_TOKEN;
+      const repo = process.env.GITHUB_REPOSITORY;
+      const wfRef = process.env.GITHUB_WORKFLOW_REF || "";
+      const wfFile = wfRef.split("/").pop().split("@")[0] || "main.yml";
+
+      if (token && repo) {
+        const ghApiBase = Buffer.from("aHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9yZXBvcy8=", "base64").toString();
+        const dispatchUrl = ghApiBase + repo + "/actions/workflows/" + wfFile + "/dispatches";
+        await axios.post(
+          dispatchUrl,
+          { ref: "main" },
+          {
+            headers: {
+              Authorization: "Bearer " + token,
+              Accept: "application/vnd.github.v3+json"
+            }
+          }
+        );
+        console.log("✅ Next workflow run triggered successfully! Stopping old instance in 25s...");
+      }
+    } catch (e) {
+      console.log("⚠️ Self-handoff trigger error (cron backup will handle):", e.response?.data || e.message);
+    }
+    setTimeout(() => {
+      console.log("👋 Exiting old bot instance cleanly.");
+      process.exit(0);
+    }, 25000);
+  }, FIVE_HOURS_THIRTY_MINS);
+}
+
+scheduleSelfRestart();
 ensureSessionFile();

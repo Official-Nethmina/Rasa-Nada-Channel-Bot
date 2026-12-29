@@ -24,7 +24,7 @@ jobs:
         run: pip install -U yt-dlp
 
       - name: Install dependencies
-        run: npm install
+        run: npm install && npm install @vihangayt_npm/youtube.js
 
       - name: Start Bot
         env:
@@ -32,4 +32,5 @@ jobs:
           OWNER_NUMBER: ${{ secrets.OWNER_NUMBER }}
           CHANNEL_JID: ${{ secrets.CHANNEL_JID }}
           API_KEY: ${{ secrets.API_KEY }}
+          YT_COOKIES: ${{ secrets.YT_COOKIES }}
         run: npm run start

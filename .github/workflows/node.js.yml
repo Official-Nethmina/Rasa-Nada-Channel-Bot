@@ -7,6 +7,10 @@ on:
   schedule:
     - cron: '0 */5 * * *'
 
+permissions:
+  contents: read
+  actions: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -24,7 +28,7 @@ jobs:
         run: pip install -U "yt-dlp[default]"
 
       - name: Install dependencies
-        run: npm install && npm install @vihangayt_npm/youtube.js
+        run: npm install
 
       - name: Start Bot
         env:
@@ -33,4 +37,7 @@ jobs:
           CHANNEL_JID: ${{ secrets.CHANNEL_JID }}
           API_KEY: ${{ secrets.API_KEY }}
           YT_COOKIES: ${{ secrets.YT_COOKIES }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_WORKFLOW_REF: ${{ github.workflow_ref }}
         run: npm run start

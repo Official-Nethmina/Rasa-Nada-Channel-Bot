@@ -16,6 +16,7 @@ const P = require("pino");
 const express = require("express");
 const axios = require("axios");
 const yts = require("yt-search");
+const ytVihanga = require("@vihangayt_npm/youtube.js");
 const { File } = require("megajs");
 const config = require("./config");
 
@@ -114,7 +115,7 @@ async function connectToWA() {
   const { state, saveCreds } = await useMultiFileAuthState(path.join(__dirname, "/auth_info_baileys/"));
   const { version } = await fetchLatestBaileysVersion();
 
-    const sock = makeWASocket({
+  const sock = makeWASocket({
     logger: P({ level: "silent" }),
     printQRInTerminal: false,
     browser: Browsers.ubuntu("Chrome"),
@@ -124,7 +125,7 @@ async function connectToWA() {
     markOnlineOnConnect: false
   });
 
-    // 👻 Bot මැසේජ් යැව්වත් WhatsApp එකේ දිගටම "Online" නොපෙන්වා Last Seen පෙන්වීම
+  // 👻 Bot මැසේජ් යැව්වත් WhatsApp එකේ දිගටම "Online" නොපෙන්වා Last Seen පෙන්වීම
   const origSendMessage = sock.sendMessage.bind(sock);
   sock.sendMessage = async (...args) => {
     const res = await origSendMessage(...args);
@@ -163,9 +164,6 @@ async function connectToWA() {
       } catch (e) {}
     }
   });
-
-  sock.ev.on("creds.update", saveCreds);
-
 
   sock.ev.on("creds.update", saveCreds);
 
@@ -293,7 +291,7 @@ async function connectToWA() {
   });
 }
 
-// Download Audio via Asitha API + Direct yt-dlp Failover (Never Fails)
+// Download Audio via Asitha API + @vihangayt_npm/youtube.js + yt-dlp Failover
 async function getAudioBuffer(videoUrl) {
   const apiEndpoint = Buffer.from("aHR0cHM6Ly9iYWNrLmFzaXRoYS50b3AvYXBpL3l0YXBp", "base64").toString();
   const ytOrigin = Buffer.from("aHR0cHM6Ly93d3cueW91dHViZS5jb20=", "base64").toString();
@@ -332,8 +330,32 @@ async function getAudioBuffer(videoUrl) {
     }
   }
 
-  // 2. Direct yt-dlp Download (100% Reliable even when APIs are down)
+  // 2. @vihangayt_npm/youtube.js Downloader (SnapAny Engine - No Cookies Needed)
+  try {
+    console.log("🔄 Trying @vihangayt_npm/youtube.js...");
+    const tempDir = path.join(__dirname, "temp_yt");
+    if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
+
+    const dlRes = await ytVihanga.download(videoUrl, { type: "audio", dir: tempDir });
+    if (dlRes && dlRes.file && fs.existsSync(dlRes.file)) {
+      const buf = fs.readFileSync(dlRes.file);
+      fs.unlinkSync(dlRes.file);
+      if (buf.byteLength > 30000) {
+        console.log("✅ Downloaded via @vihangayt_npm/youtube.js!");
+        return buf;
+      }
+    }
+  } catch (e) {
+    console.log("⚠️ @vihangayt_npm/youtube.js failed:", e.message);
+  }
+
+  // 3. Direct yt-dlp Download (with Optional Cookies)
   console.log("🔄 Switching to direct yt-dlp downloader...");
+  const cookiesPath = path.join(__dirname, "cookies.txt");
+  if (process.env.YT_COOKIES && process.env.YT_COOKIES.trim()) {
+    fs.writeFileSync(cookiesPath, process.env.YT_COOKIES.trim());
+  }
+
   return new Promise((resolve, reject) => {
     const id = Date.now() + "_" + Math.floor(Math.random() * 1000);
     const outTemplate = path.join(__dirname, `ytdl_${id}.%(ext)s`);
@@ -341,11 +363,16 @@ async function getAudioBuffer(videoUrl) {
     const ytArgs = [
       "--no-playlist",
       "-f", "bestaudio[ext=m4a]/bestaudio/best",
-      "--extractor-args", "youtube:player_client=android,ios,web",
+      "--extractor-args", "youtube:player_client=tv_embedded,mediaconnect,android,web",
       "--geo-bypass",
-      "-o", outTemplate,
-      videoUrl
+      "-o", outTemplate
     ];
+
+    if (fs.existsSync(cookiesPath)) {
+      ytArgs.push("--cookies", cookiesPath);
+    }
+
+    ytArgs.push(videoUrl);
 
     execFile("yt-dlp", ytArgs, { timeout: 90000 }, (err, stdout, stderr) => {
       const files = fs.readdirSync(__dirname).filter((f) => f.startsWith(`ytdl_${id}.`));

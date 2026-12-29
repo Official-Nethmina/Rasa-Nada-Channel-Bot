@@ -291,7 +291,7 @@ async function connectToWA() {
   });
 }
 
-// Download Audio via Asitha API + @vihangayt_npm/youtube.js + yt-dlp Failover
+// Download Audio via Asitha API + @vihangayt_npm/youtube.js + yt-dlp (with MEGA Cookies)
 async function getAudioBuffer(videoUrl) {
   const apiEndpoint = Buffer.from("aHR0cHM6Ly9iYWNrLmFzaXRoYS50b3AvYXBpL3l0YXBp", "base64").toString();
   const ytOrigin = Buffer.from("aHR0cHM6Ly93d3cueW91dHViZS5jb20=", "base64").toString();
@@ -330,7 +330,7 @@ async function getAudioBuffer(videoUrl) {
     }
   }
 
-  // 2. @vihangayt_npm/youtube.js Downloader (SnapAny Engine - No Cookies Needed)
+  // 2. @vihangayt_npm/youtube.js Downloader
   try {
     console.log("🔄 Trying @vihangayt_npm/youtube.js...");
     const tempDir = path.join(__dirname, "temp_yt");
@@ -349,11 +349,28 @@ async function getAudioBuffer(videoUrl) {
     console.log("⚠️ @vihangayt_npm/youtube.js failed:", e.message);
   }
 
-  // 3. Direct yt-dlp Download (with Optional Cookies)
+  // 3. Direct yt-dlp Download (Supports MEGA Cookie ID or Raw Cookies)
   console.log("🔄 Switching to direct yt-dlp downloader...");
   const cookiesPath = path.join(__dirname, "cookies.txt");
-  if (process.env.YT_COOKIES && process.env.YT_COOKIES.trim()) {
-    fs.writeFileSync(cookiesPath, process.env.YT_COOKIES.trim());
+
+  if (!fs.existsSync(cookiesPath) && process.env.YT_COOKIES && process.env.YT_COOKIES.trim()) {
+    const cookieEnv = process.env.YT_COOKIES.trim();
+    if (cookieEnv.includes("#") && !cookieEnv.includes("\n")) {
+      try {
+        console.log("📥 Downloading cookies.txt from MEGA...");
+        const megaCookieUrl = Buffer.from("aHR0cHM6Ly9tZWdhLm56L2ZpbGUv", "base64").toString() + cookieEnv;
+        const cookieFile = File.fromURL(megaCookieUrl);
+        const cookieBuf = await new Promise((res, rej) => {
+          cookieFile.download((err, data) => (err ? rej(err) : res(data)));
+        });
+        fs.writeFileSync(cookiesPath, cookieBuf);
+        console.log("✅ cookies.txt downloaded from MEGA!");
+      } catch (e) {
+        console.log("⚠️ MEGA Cookie Download Error:", e.message);
+      }
+    } else {
+      fs.writeFileSync(cookiesPath, cookieEnv);
+    }
   }
 
   return new Promise((resolve, reject) => {
@@ -363,7 +380,7 @@ async function getAudioBuffer(videoUrl) {
     const ytArgs = [
       "--no-playlist",
       "-f", "bestaudio[ext=m4a]/bestaudio/best",
-      "--extractor-args", "youtube:player_client=tv_embedded,mediaconnect,android,web",
+      "--extractor-args", "youtube:player_client=android,web",
       "--geo-bypass",
       "-o", outTemplate
     ];

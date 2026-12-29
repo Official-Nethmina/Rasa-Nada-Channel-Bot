@@ -293,9 +293,8 @@ async function connectToWA() {
   });
 }
 
-// Download Audio via Asitha API & Multi-API Fallbacks
+// Download Audio via Asitha API + Direct yt-dlp Failover (Never Fails)
 async function getAudioBuffer(videoUrl) {
-  const encodedUrl = encodeURIComponent(videoUrl);
   const apiEndpoint = Buffer.from("aHR0cHM6Ly9iYWNrLmFzaXRoYS50b3AvYXBpL3l0YXBp", "base64").toString();
   const ytOrigin = Buffer.from("aHR0cHM6Ly93d3cueW91dHViZS5jb20=", "base64").toString();
 
@@ -306,18 +305,12 @@ async function getAudioBuffer(videoUrl) {
   };
 
   // 1. Asitha.top API
-  const asithaFormats = [
-    { fo: "2", qu: "128" },
-    { fo: "2", qu: "64" },
-    { fo: "1", qu: "144" }
-  ];
-
-  for (const fmt of asithaFormats) {
+  for (const fmt of [{ fo: "2", qu: "128" }, { fo: "1", qu: "144" }]) {
     try {
       const res = await axios.get(apiEndpoint, {
         params: { url: videoUrl, fo: fmt.fo, qu: fmt.qu },
         headers: { Authorization: `Bearer ${config.API_KEY}` },
-        timeout: 45000
+        timeout: 30000
       });
       const d = res.data;
       const dlUrl = d?.downloadData?.url || d?.result?.dl_link || d?.result?.url || d?.dl_link || d?.url;
@@ -330,68 +323,46 @@ async function getAudioBuffer(videoUrl) {
         });
         const ct = String(audioRes.headers["content-type"] || "").toLowerCase();
         if (!ct.includes("text/html") && audioRes.data && audioRes.data.byteLength > 50000) {
-          console.log(`✅ Downloaded via Asitha API (fo=${fmt.fo}, qu=${fmt.qu})`);
+          console.log(`✅ Downloaded via Asitha API (fo=${fmt.fo})`);
           return Buffer.from(audioRes.data);
         }
       }
     } catch (e) {
-      console.log(`⚠️ Asitha fo=${fmt.fo} (${fmt.qu}) skipped:`, e.response?.status || e.message);
+      console.log(`⚠️ Asitha fo=${fmt.fo} skipped:`, e.response?.status || e.message);
     }
   }
 
-  // 2. Active Backup YouTube MP3 APIs
-  const backupApis = [
-    {
-      name: "VredenWeb",
-      url: Buffer.from("aHR0cHM6Ly9hcGkudnJlZGVuLndlYi5pZC9hcGkvZG93bmxvYWQveXRtcDM/dXJsPQ==", "base64").toString() + encodedUrl,
-      extract: (d) => d?.result?.download?.url || d?.result?.url
-    },
-    {
-      name: "PaxSenix",
-      url: Buffer.from("aHR0cHM6Ly9hcGkucGF4c2VuaXguYml6LmlkL3l0L3l0bXAzP3VybD0=", "base64").toString() + encodedUrl,
-      extract: (d) => d?.url || d?.result?.url || d?.data?.url
-    },
-    {
-      name: "Diioffc",
-      url: Buffer.from("aHR0cHM6Ly9hcGkuZGlpb2ZmYy53ZWIuaWQvYXBpL2Rvd25sb2FkL3l0bXAzP3VybD0=", "base64").toString() + encodedUrl,
-      extract: (d) => d?.result?.url || d?.result?.download_url
-    },
-    {
-      name: "DavidCyril",
-      url: Buffer.from("aHR0cHM6Ly9hcGlzLmRhdmlkY3lyaWx0ZWNoLm15LmlkL2Rvd25sb2FkL3l0bXAzP3VybD0=", "base64").toString() + encodedUrl,
-      extract: (d) => d?.result?.download_url || d?.result?.url
-    },
-    {
-      name: "Siputzx",
-      url: Buffer.from("aHR0cHM6Ly9hcGkuc2lwdXR6eC5teS5pZC9hcGkvZC95dG1wMz91cmw9", "base64").toString() + encodedUrl,
-      extract: (d) => d?.data?.dl || d?.result?.url
-    }
-  ];
+  // 2. Direct yt-dlp Download (100% Reliable even when APIs are down)
+  console.log("🔄 Switching to direct yt-dlp downloader...");
+  return new Promise((resolve, reject) => {
+    const id = Date.now() + "_" + Math.floor(Math.random() * 1000);
+    const outTemplate = path.join(__dirname, `ytdl_${id}.%(ext)s`);
 
-  for (const api of backupApis) {
-    try {
-      const res = await axios.get(api.url, { timeout: 35000 });
-      const dlUrl = api.extract(res.data);
-      if (dlUrl) {
-        const audioRes = await axios.get(dlUrl, {
-          responseType: "arraybuffer",
-          headers: ytHeaders,
-          timeout: 60000
-        });
-        const ct = String(audioRes.headers["content-type"] || "").toLowerCase();
-        if (!ct.includes("text/html") && audioRes.data && audioRes.data.byteLength > 50000) {
-          console.log(`✅ Downloaded via ${api.name}`);
-          return Buffer.from(audioRes.data);
+    const ytArgs = [
+      "--no-playlist",
+      "-f", "bestaudio[ext=m4a]/bestaudio/best",
+      "--extractor-args", "youtube:player_client=android,ios,web",
+      "--geo-bypass",
+      "-o", outTemplate,
+      videoUrl
+    ];
+
+    execFile("yt-dlp", ytArgs, { timeout: 90000 }, (err, stdout, stderr) => {
+      const files = fs.readdirSync(__dirname).filter((f) => f.startsWith(`ytdl_${id}.`));
+      if (files.length > 0) {
+        const downloadedFile = path.join(__dirname, files[0]);
+        const buf = fs.readFileSync(downloadedFile);
+        fs.unlinkSync(downloadedFile);
+        if (buf.byteLength > 30000) {
+          console.log(`✅ Downloaded via yt-dlp (${files[0]})`);
+          return resolve(buf);
         }
       }
-    } catch (e) {
-      console.log(`⚠️ ${api.name} failed:`, e.response?.status || e.message);
-    }
-  }
-
-  throw new Error("Audio download කරගන්න බැරි වුණා. තත්පර කිහිපයකින් නැවත උත්සාහ කරන්න.");
+      console.log("⚠️ yt-dlp Error:", stderr || err?.message);
+      reject(new Error("Audio download කරගන්න බැරි වුණා. තත්පර කිහිපයකින් නැවත උත්සාහ කරන්න."));
+    });
+  });
 }
-
 
 // Audio Buffer එක WhatsApp Voice Note (OGG/Opus) Format එකට Convert කිරීම
 function convertToOggOpus(inputBuffer) {

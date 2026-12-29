@@ -377,10 +377,11 @@ async function getAudioBuffer(videoUrl) {
     const id = Date.now() + "_" + Math.floor(Math.random() * 1000);
     const outTemplate = path.join(__dirname, `ytdl_${id}.%(ext)s`);
 
-    const ytArgs = [
+        const ytArgs = [
       "--no-playlist",
-      "-f", "bestaudio[ext=m4a]/bestaudio/best",
-      "--extractor-args", "youtube:player_client=android,web",
+      "--js-runtimes", "node",
+      "-f", "bestaudio/best",
+      "--extractor-args", "youtube:player_client=web,mweb",
       "--geo-bypass",
       "-o", outTemplate
     ];

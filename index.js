@@ -349,7 +349,7 @@ async function getAudioBuffer(videoUrl) {
     console.log("⚠️ @vihangayt_npm/youtube.js failed:", e.message);
   }
 
-  // 3. Direct yt-dlp Download (Supports MEGA Cookie ID or Raw Cookies)
+    // 3. Direct yt-dlp Download (TV / Web_Embedded Clients + MEGA Cookies)
   console.log("🔄 Switching to direct yt-dlp downloader...");
   const cookiesPath = path.join(__dirname, "cookies.txt");
 
@@ -376,23 +376,27 @@ async function getAudioBuffer(videoUrl) {
   return new Promise((resolve, reject) => {
     const id = Date.now() + "_" + Math.floor(Math.random() * 1000);
     const outTemplate = path.join(__dirname, `ytdl_${id}.%(ext)s`);
+    const tempCookiePath = path.join(__dirname, `temp_cookies_${id}.txt`);
 
-        const ytArgs = [
+    const ytArgs = [
       "--no-playlist",
       "--js-runtimes", "node",
       "-f", "bestaudio/best",
-      "--extractor-args", "youtube:player_client=web,mweb",
-      "--geo-bypass",
+      "--extractor-args", "youtube:player_client=tv,web_embedded,web",
+      "--force-ipv4",
       "-o", outTemplate
     ];
 
     if (fs.existsSync(cookiesPath)) {
-      ytArgs.push("--cookies", cookiesPath);
+      fs.copyFileSync(cookiesPath, tempCookiePath);
+      ytArgs.push("--cookies", tempCookiePath);
     }
 
     ytArgs.push(videoUrl);
 
     execFile("yt-dlp", ytArgs, { timeout: 90000 }, (err, stdout, stderr) => {
+      if (fs.existsSync(tempCookiePath)) fs.unlinkSync(tempCookiePath);
+
       const files = fs.readdirSync(__dirname).filter((f) => f.startsWith(`ytdl_${id}.`));
       if (files.length > 0) {
         const downloadedFile = path.join(__dirname, files[0]);

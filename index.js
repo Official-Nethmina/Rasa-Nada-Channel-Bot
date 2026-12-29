@@ -293,7 +293,7 @@ async function connectToWA() {
   });
 }
 
-// Download Audio via Asitha API (All Formats + Headers) & Active Fallbacks
+// Download Audio via Asitha API & Multi-API Fallbacks
 async function getAudioBuffer(videoUrl) {
   const encodedUrl = encodeURIComponent(videoUrl);
   const apiEndpoint = Buffer.from("aHR0cHM6Ly9iYWNrLmFzaXRoYS50b3AvYXBpL3l0YXBp", "base64").toString();
@@ -305,14 +305,11 @@ async function getAudioBuffer(videoUrl) {
     "Origin": ytOrigin
   };
 
-  // 1. Asitha.top API - සියලුම Audio/Video Formats try කිරීම
+  // 1. Asitha.top API
   const asithaFormats = [
     { fo: "2", qu: "128" },
     { fo: "2", qu: "64" },
-    { fo: "2", qu: "320" },
-    { fo: "1", qu: "144" },
-    { fo: "1", qu: "360" },
-    { fo: "0", qu: "128" }
+    { fo: "1", qu: "144" }
   ];
 
   for (const fmt of asithaFormats) {
@@ -345,14 +342,19 @@ async function getAudioBuffer(videoUrl) {
   // 2. Active Backup YouTube MP3 APIs
   const backupApis = [
     {
-      name: "Nekorinn",
-      url: Buffer.from("aHR0cHM6Ly9hcGkubmVrb3Jpbm4ubXkuaWQvZG93bmxvYWRlci95dG1wMz91cmw9", "base64").toString() + encodedUrl,
-      extract: (d) => d?.result?.downloadUrl || d?.result?.url
+      name: "VredenWeb",
+      url: Buffer.from("aHR0cHM6Ly9hcGkudnJlZGVuLndlYi5pZC9hcGkvZG93bmxvYWQveXRtcDM/dXJsPQ==", "base64").toString() + encodedUrl,
+      extract: (d) => d?.result?.download?.url || d?.result?.url
     },
     {
-      name: "Siputzx",
-      url: Buffer.from("aHR0cHM6Ly9hcGkuc2lwdXR6eC5teS5pZC9hcGkvZC95dG1wMz91cmw9", "base64").toString() + encodedUrl,
-      extract: (d) => d?.data?.dl || d?.result?.url
+      name: "PaxSenix",
+      url: Buffer.from("aHR0cHM6Ly9hcGkucGF4c2VuaXguYml6LmlkL3l0L3l0bXAzP3VybD0=", "base64").toString() + encodedUrl,
+      extract: (d) => d?.url || d?.result?.url || d?.data?.url
+    },
+    {
+      name: "Diioffc",
+      url: Buffer.from("aHR0cHM6Ly9hcGkuZGlpb2ZmYy53ZWIuaWQvYXBpL2Rvd25sb2FkL3l0bXAzP3VybD0=", "base64").toString() + encodedUrl,
+      extract: (d) => d?.result?.url || d?.result?.download_url
     },
     {
       name: "DavidCyril",
@@ -360,14 +362,9 @@ async function getAudioBuffer(videoUrl) {
       extract: (d) => d?.result?.download_url || d?.result?.url
     },
     {
-      name: "Vreden",
-      url: Buffer.from("aHR0cHM6Ly9hcGkudnJlZGVuLm15LmlkL2FwaS95dG1wMz91cmw9", "base64").toString() + encodedUrl,
-      extract: (d) => d?.result?.download?.url || d?.result?.url
-    },
-    {
-      name: "Ryzendesu",
-      url: Buffer.from("aHR0cHM6Ly9hcGkucnl6ZW5kZXN1LnZpcC9hcGkvZG93bmxvYWRlci95dG1wMz91cmw9", "base64").toString() + encodedUrl,
-      extract: (d) => d?.url || d?.result?.url
+      name: "Siputzx",
+      url: Buffer.from("aHR0cHM6Ly9hcGkuc2lwdXR6eC5teS5pZC9hcGkvZC95dG1wMz91cmw9", "base64").toString() + encodedUrl,
+      extract: (d) => d?.data?.dl || d?.result?.url
     }
   ];
 
@@ -388,12 +385,13 @@ async function getAudioBuffer(videoUrl) {
         }
       }
     } catch (e) {
-      console.log(`⚠️ ${api.name} failed, trying next...`);
+      console.log(`⚠️ ${api.name} failed:`, e.response?.status || e.message);
     }
   }
 
   throw new Error("Audio download කරගන්න බැරි වුණා. තත්පර කිහිපයකින් නැවත උත්සාහ කරන්න.");
 }
+
 
 // Audio Buffer එක WhatsApp Voice Note (OGG/Opus) Format එකට Convert කිරීම
 function convertToOggOpus(inputBuffer) {
